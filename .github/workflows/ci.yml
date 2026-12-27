@@ -1,0 +1,75 @@
+name: Local release gates
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    env:
+      NEXT_TELEMETRY_DISABLED: '1'
+      COMPOSE_PARALLEL_LIMIT: '2'
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - run: npm run lint && npm run build && npm test
+      - run: TESTCONTAINERS=1 npm test
+      - run: npm audit --omit=dev --audit-level=high
+      - uses: aquasecurity/trivy-action@0.34.0
+        with:
+          scan-type: fs
+          scanners: secret,misconfig
+          scan-ref: .
+          skip-dirs: node_modules,services/web/.next
+          severity: HIGH,CRITICAL
+          exit-code: '1'
+      - name: Scan reviewed source with updated definitions
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y clamav
+          sudo systemctl stop clamav-freshclam || true
+          sudo freshclam
+          clamscan --version
+          clamscan --recursive --infected --alert-exceeds-max=yes lib services scripts db fixtures tests --exclude-dir='(node_modules|\.next)'
+      - run: node scripts/setup.mjs && npm run check:compose
+      - run: docker compose build
+      - uses: aquasecurity/setup-trivy@v0.2.3
+      - uses: sigstore/cosign-installer@v3
+        with:
+          cosign-release: v2.5.3
+      - name: Local image inventory, SBOM, vulnerability and signing gate
+        run: bash scripts/gate-images.sh
+      - run: docker compose up -d --wait --wait-timeout 240
+      - run: FULL_PROBE=1 npm run smoke && npm run test:integration
+      - run: npx playwright install --with-deps chromium && npm run e2e
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: verification
+          path: .reports/
+          retention-days: 7
+      - if: always()
+        run: docker compose down --volumes
+  static-analysis:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write
+      actions: read
+    steps:
+      - uses: actions/checkout@v5
+        with: {persist-credentials: false}
+      - uses: github/codeql-action/init@v4
+        with:
+          languages: javascript-typescript
+          queries: security-extended
+      - uses: github/codeql-action/analyze@v4

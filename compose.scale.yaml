@@ -1,0 +1,13 @@
+services:
+  migrate:
+    environment:
+      LOAD_FIXTURES: "1"
+  api:
+    deploy: {replicas: 2}
+  worker:
+    deploy: {replicas: 2}
+    environment:
+      PROJECT_LIMIT: "2"
+      TEST_DELAY_C: "1"
+  controller:
+    deploy: {replicas: 2}

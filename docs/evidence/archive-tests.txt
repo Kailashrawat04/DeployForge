@@ -1,0 +1,17 @@
+PASS newer D finished before C {"older":{"id":"9e618e48-2ea1-4dff-ad06-d10af649571d","env":"bench-0-preview","generation":2,"sha":"b8719d90c4415ea036b74f267e8987d84723cbc5","digest":"sha256:45326b6e85ae9bfcadef25f96e282f06dd624eeb0afa33dd7e67a137b68cf5b6","revision":"C","status":"superseded","kind":"deploy","parent":null,"attempt":1,"error":null,"trace":"bf2dcc3418eedaef1a5c6cdcd6bba3d1","created":"2026-12-27T07:22:16.789Z","started":"2026-12-27T07:22:16.957Z","finished":"2026-12-27T07:22:20.656Z","switched_at":null},"later":{"id":"7cc40e3c-d131-455b-97c5-581b847570b8","env":"bench-0-preview","generation":3,"sha":"f3c5f96c25d9be90911f14c9c707168287a6cc63","digest":"sha256:cbd9f3ca17173bdf4142732701565f2db8ccdea8a9821e331092fcd83abd7146","revision":"A","status":"ready","kind":"deploy","parent":null,"attempt":1,"error":null,"trace":"02db85f8af26f4e90bd6a9f10daf9382","created":"2026-12-27T07:22:17.066Z","started":"2026-12-27T07:22:17.313Z","finished":"2026-12-27T07:22:18.496Z","switched_at":"2026-12-27T07:22:18.496Z"},"served":{"status":200,"revision":"A","id":"7cc40e3c-d131-455b-97c5-581b847570b8"}}
+PASS cancelled build cannot promote
+PASS expired lease fenced. Successful attempts 2
+PASS dispatcher reconstitutes lost Redis job
+PASS recovery TEST_HALT_INTENT {"state":{"desired":7,"observed":6,"intent":"943f72c3-0c77-412d-a285-49f44c6d033b","active":"a8152cd0-b0f6-4bda-bb1e-ccc84d0a5b69"},"during":{"status":200,"revision":"A","id":"a8152cd0-b0f6-4bda-bb1e-ccc84d0a5b69"},"after":{"status":200,"revision":"C","id":"943f72c3-0c77-412d-a285-49f44c6d033b"}}
+PASS recovery TEST_HALT_ROUTE {"state":{"desired":8,"observed":7,"intent":"e4e40342-8fbc-47e8-8709-648a978ffbc1","active":"943f72c3-0c77-412d-a285-49f44c6d033b"},"during":{"status":200,"revision":"A","id":"e4e40342-8fbc-47e8-8709-648a978ffbc1"},"after":{"status":200,"revision":"A","id":"e4e40342-8fbc-47e8-8709-648a978ffbc1"}}
+PASS migration incompatibility blocks rollback
+PASS unavailable scanner fails closed
+PASS viewer, owner approval, CSRF, origin, SHA and digest gates
+PASS key replay, conflict, tenant isolation and cancellation
+PASS 20 duplicate deliveries and second delivery key map to one release
+PASS fork blocked, PR isolated and removed
+PASS revocation on open stream, ordered resume, linked retry
+PASS write-only secrets and IDE scope
+✓  1 tests/dashboard.spec.mjs:2:1 › responsive dashboard, keyboard access, failed release, logs, isolation (7.3s)
+✓  2 tests/dashboard.spec.mjs:39:1 › owner can publish C and roll back to A through the dashboard (15.4s)
+2 passed (25.4s)

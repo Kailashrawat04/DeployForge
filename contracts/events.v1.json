@@ -1,0 +1,10 @@
+{
+  "$schema":"https://json-schema.org/draft/2020-12/schema",
+  "$id":"https://deployforge.invalid/contracts/events.v1.json",
+  "title":"DeployForge v1 transport payloads",
+  "oneOf":[{"$ref":"#/$defs/build"},{"$ref":"#/$defs/log"}],
+  "$defs":{
+    "build":{"description":"BullMQ queue releases, name build. id must equal jobId.","type":"object","required":["id"],"additionalProperties":false,"properties":{"id":{"type":"string","format":"uuid"}}},
+    "log":{"description":"A message event on the deployment-specific SSE stream. seq is a PostgreSQL bigint sent as text. The separate done event carries an empty object.","type":"object","additionalProperties":false,"required":["seq","at","line"],"properties":{"seq":{"type":"string","pattern":"^[0-9]+$"},"at":{"type":"string","format":"date-time"},"line":{"type":"string","maxLength":600}}}
+  }
+}

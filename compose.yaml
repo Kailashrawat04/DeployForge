@@ -1,0 +1,238 @@
+name: deployforge
+x-safe: &safe
+  read_only: true
+  security_opt: [no-new-privileges:true]
+  cap_drop: [ALL]
+  init: true
+  tmpfs: ["/tmp:size=64m,mode=1777"]
+  restart: "on-failure:3"
+  cpus: 1.0
+  mem_limit: 384m
+  pids_limit: 96
+  stop_grace_period: 20s
+  logging:
+    driver: json-file
+    options: {max-size: 5m, max-file: "2"}
+x-health: &health
+  interval: 6s
+  timeout: 5s
+  start_period: 45s
+  retries: 8
+x-pg: &pg
+  PGHOST: postgres
+  PGDATABASE: forge
+  PGPORT: 5432
+x-ready: &ready
+  postgres: {condition: service_healthy}
+  migrate: {condition: service_completed_successfully}
+services:
+  storage-init:
+    <<: *safe
+    image: node:24-bookworm-slim@sha256:57701ab7c5e907b8a28c043c4ae5dad66156fc2016bc05602f07d688cf2c0202
+    restart: "no"
+    network_mode: none
+    cap_add: [CHOWN,DAC_OVERRIDE]
+    volumes: [images:/images, database:/postgres]
+    command: ["sh","-ec","chown 1000:1000 /images && chown 70:70 /postgres"]
+  postgres:
+    <<: *safe
+    image: postgres:17-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325
+    user: "70:70"
+    networks: [control]
+    depends_on:
+      storage-init: {condition: service_completed_successfully}
+    volumes: [database:/var/lib/postgresql/data]
+    tmpfs: ["/tmp:size=32m,mode=1777","/var/run/postgresql:size=4m,uid=70,gid=70"]
+    environment:
+      POSTGRES_DB: forge
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Run node scripts/setup.mjs}
+      POSTGRES_USER: forge
+      PGDATA: /var/lib/postgresql/data/pgdata
+    mem_limit: 768m
+    healthcheck:
+      <<: *health
+      test: [CMD, pg_isready, -h, 127.0.0.1, -U, forge, -d, forge]
+  redis:
+    <<: *safe
+    image: redis:7-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
+    user: redis
+    networks: [queue]
+    tmpfs: ["/data:size=16m,mode=1777","/tmp:size=16m,mode=1777"]
+    environment:
+      REDISCLI_AUTH: ${REDIS_PASSWORD:?}
+    command: [sh, -ec, 'exec redis-server --requirepass "$$REDISCLI_AUTH" --maxmemory 128mb --maxmemory-policy noeviction --save ""']
+    healthcheck:
+      <<: *health
+      test: [CMD, redis-cli, ping]
+  registry:
+    <<: *safe
+    image: registry:2@sha256:a3d8aaa63ed8681a604f1dea0aa03f100d5895b6a58ace528858a7b332415373
+    user: "1000:1000"
+    networks: [artifacts]
+    depends_on:
+      storage-init: {condition: service_completed_successfully}
+    environment:
+      REGISTRY_HTTP_RELATIVEURLS: "true"
+      REGISTRY_LOG_LEVEL: warn
+    volumes: [images:/var/lib/registry]
+    healthcheck:
+      <<: *health
+      test: ["CMD","wget","-q","-O","/dev/null","http://127.0.0.1:5000/v2/"]
+  migrate:
+    <<: *safe
+    restart: "no"
+    build: {context: ., dockerfile: services/api/Dockerfile}
+    networks: [control]
+    command: [sh,-ec,"node scripts/migrate.ts && node scripts/seed.ts"]
+    depends_on:
+      postgres: {condition: service_healthy}
+    environment:
+      <<: *pg
+      PGUSER: forge
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+      API_PASSWORD: ${API_PASSWORD:?}
+      LOGS_PASSWORD: ${LOGS_PASSWORD:?}
+      CONTROLLER_PASSWORD: ${CONTROLLER_PASSWORD:?}
+      WORKER_PASSWORD: ${WORKER_PASSWORD:?}
+      DISPATCHER_PASSWORD: ${DISPATCHER_PASSWORD:?}
+      LOAD_FIXTURES: ${LOAD_FIXTURES:-0}
+  api:
+    <<: *safe
+    build: {context: ., dockerfile: services/api/Dockerfile}
+    networks: [control,frontend]
+    depends_on: *ready
+    environment:
+      <<: *pg
+      PGUSER: df_api
+      PGPASSWORD: ${API_PASSWORD}
+      ORIGIN: http://localhost:8080
+      AUTH_MODE: fixture
+      VAULT_KEY: ${VAULT_KEY:?}
+      WEBHOOK_SECRET: ${WEBHOOK_SECRET:?}
+    healthcheck:
+      <<: *health
+      test: ["CMD","node","-e","fetch('http://127.0.0.1:4100/ready').then(r=>process.exit(+!r.ok))"]
+  dispatcher:
+    <<: *safe
+    build: {context: ., dockerfile: services/dispatcher/Dockerfile}
+    networks: [control,queue]
+    depends_on:
+      <<: *ready
+      redis: {condition: service_healthy}
+    environment:
+      <<: *pg
+      PGUSER: df_dispatcher
+      PGPASSWORD: ${DISPATCHER_PASSWORD}
+      REDIS_HOST: redis
+      REDIS_PASSWORD: ${REDIS_PASSWORD}
+    healthcheck:
+      <<: *health
+      test: ["CMD","node","-e","fetch('http://127.0.0.1:9102/ready').then(r=>process.exit(+!r.ok))"]
+  worker:
+    <<: *safe
+    build: {context: ., dockerfile: services/worker/Dockerfile}
+    networks: [control,queue,artifacts]
+    depends_on:
+      <<: *ready
+      redis: {condition: service_healthy}
+      registry: {condition: service_healthy}
+    mem_limit: 512m
+    environment:
+      <<: *pg
+      PGUSER: df_worker
+      PGPASSWORD: ${WORKER_PASSWORD}
+      REDIS_HOST: redis
+      REDIS_PASSWORD: ${REDIS_PASSWORD}
+      SCAN_MODE: ${SCAN_MODE:-fixture}
+      SIGN_KEY: ${SIGN_KEY:?}
+      REGISTRY: http://registry:5000
+      GIT_DIR: /tmp/approved.git
+    healthcheck:
+      <<: *health
+      test: ["CMD","node","-e","fetch('http://127.0.0.1:9103/ready').then(r=>process.exit(+!r.ok))"]
+  controller:
+    <<: *safe
+    build: {context: ., dockerfile: services/controller/Dockerfile}
+    networks: [control,runtime]
+    depends_on:
+      <<: *ready
+      runner: {condition: service_healthy}
+      caddy: {condition: service_healthy}
+    environment:
+      <<: *pg
+      PGUSER: df_controller
+      PGPASSWORD: ${CONTROLLER_PASSWORD}
+      RUNNER: http://runner:9090
+      RUNNER_SECRET: ${RUNNER_SECRET:?}
+      VERIFY_KEY: ${VERIFY_KEY:?}
+      EDGE_HOST: caddy
+    healthcheck:
+      <<: *health
+      test: ["CMD","node","-e","fetch('http://127.0.0.1:9104/ready').then(r=>process.exit(+!r.ok))"]
+  runner:
+    <<: *safe
+    build: {context: ., dockerfile: services/runner/Dockerfile}
+    networks: [runtime,artifacts]
+    depends_on:
+      registry: {condition: service_healthy}
+    environment:
+      RUNNER_SECRET: ${RUNNER_SECRET}
+      VERIFY_KEY: ${VERIFY_KEY}
+      REGISTRY: http://registry:5000
+    mem_limit: 1280m
+    pids_limit: 384
+    healthcheck:
+      <<: *health
+      test: ["CMD","node","-e","fetch('http://127.0.0.1:9105/ready').then(r=>process.exit(+!r.ok))"]
+  logs:
+    <<: *safe
+    build: {context: ., dockerfile: services/logs/Dockerfile}
+    networks: [control,frontend]
+    depends_on: *ready
+    environment:
+      <<: *pg
+      PGUSER: df_logs
+      PGPASSWORD: ${LOGS_PASSWORD}
+    healthcheck:
+      <<: *health
+      test: ["CMD","node","-e","fetch('http://127.0.0.1:9106/ready').then(r=>process.exit(+!r.ok))"]
+  web:
+    <<: *safe
+    build: {context: ., dockerfile: services/web/Dockerfile}
+    networks: [frontend]
+    mem_limit: 512m
+    healthcheck:
+      <<: *health
+      test: ["CMD","node","-e","fetch('http://127.0.0.1:3000/').then(r=>process.exit(+!r.ok))"]
+  caddy:
+    <<: *safe
+    image: caddy:2-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
+    user: "1000:1000"
+    networks: [frontend,runtime,edge]
+    ports: ["127.0.0.1:8080:8080","127.0.0.1:8181:8181"]
+    volumes: ["./infra/Caddyfile:/etc/caddy/Caddyfile:ro"]
+    depends_on:
+      web: {condition: service_healthy}
+      api: {condition: service_healthy}
+      logs: {condition: service_healthy}
+    environment:
+      XDG_CONFIG_HOME: /tmp/config
+      XDG_DATA_HOME: /tmp/data
+      API_ADDR: api:4100
+      LOGS_ADDR: logs:4101
+      WEB_ADDR: web:3000
+      EDGE_ADDR: runner:8182
+      LISTEN_IP: 0.0.0.0
+    healthcheck:
+      <<: *health
+      test: ["CMD","wget","-q","-O","/dev/null","--header=Host: localhost","http://127.0.0.1:8080/api/ready"]
+volumes:
+  database:
+  images:
+networks:
+  frontend: {internal: true}
+  queue: {internal: true}
+  control: {internal: true}
+  artifacts: {internal: true}
+  runtime: {internal: true}
+  edge: {}

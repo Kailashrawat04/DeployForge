@@ -1,0 +1,35 @@
+{
+ admin off
+ auto_https off
+}
+:8080 {
+ bind {$LISTEN_IP:127.0.0.1}
+ @unknown not host localhost
+ respond @unknown 403
+ header {
+  X-Content-Type-Options nosniff
+  X-Frame-Options DENY
+  Referrer-Policy no-referrer
+  Permissions-Policy "camera=(), microphone=(), geolocation=()"
+ }
+ handle_path /api/* {
+  @events path /deployments/*/events
+  reverse_proxy @events {$LOGS_ADDR:127.0.0.1:4101} {
+   flush_interval -1
+  }
+  reverse_proxy {$API_ADDR:127.0.0.1:4100}
+ }
+ handle {
+  reverse_proxy {$WEB_ADDR:127.0.0.1:3000}
+ }
+}
+:8181 {
+ bind {$LISTEN_IP:127.0.0.1}
+ header Content-Security-Policy "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'"
+ reverse_proxy {$EDGE_ADDR:127.0.0.1:8182} {
+  header_up -Cookie
+  header_up -Authorization
+  header_up -X-CSRF
+  header_down -Set-Cookie
+ }
+}

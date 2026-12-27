@@ -1,0 +1,37 @@
+services:
+  prometheus:
+    image: prom/prometheus:latest@sha256:a6f2ddb4d32d78318cb4b13444db5bc15121785be19b74599ae1067a9a20761c
+    user: "65534:65534"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 384m
+    cpus: 0.6
+    pids_limit: 128
+    networks: [control, runtime, metrics]
+    tmpfs: ["/prometheus:size=96m,uid=65534,gid=65534"]
+    volumes:
+      - ./infra/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./infra/alerts.yml:/etc/prometheus/alerts.yml:ro
+    command: ["--config.file=/etc/prometheus/prometheus.yml","--storage.tsdb.retention.time=2h","--storage.tsdb.wal-segment-size=10MB"]
+  grafana:
+    image: grafana/grafana:latest@sha256:5733544633c2af3000acf7cb689848aaa9a87f8562d15e3f27b3f0f1341263a7
+    user: "472:472"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    cpus: 0.8
+    pids_limit: 128
+    mem_limit: 512m
+    networks: [metrics,edge]
+    ports: ["127.0.0.1:3300:3000"]
+    tmpfs: ["/tmp:size=32m,mode=1777","/var/lib/grafana:size=80m,uid=472,gid=472","/var/log/grafana:size=16m,uid=472,gid=472"]
+    volumes:
+      - ./infra/grafana:/etc/grafana/provisioning:ro
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_PASSWORD:?Rerun setup in a new checkout}
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_USERS_ALLOW_SIGN_UP: "false"
+networks:
+  metrics: {internal: true}

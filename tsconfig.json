@@ -1,0 +1,1 @@
+{"compilerOptions":{"target":"ES2023","lib":["es2023","DOM"],"strict":true,"skipLibCheck":true,"esModuleInterop":true,"module":"NodeNext","moduleResolution":"NodeNext","noEmit":true,"allowImportingTsExtensions":true,"erasableSyntaxOnly":true},"include":["services/**/*.ts","lib/**/*.ts","scripts/*.ts"],"exclude":["services/web","node_modules"]}

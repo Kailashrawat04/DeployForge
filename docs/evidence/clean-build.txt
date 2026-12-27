@@ -1,0 +1,10 @@
+Clean archive install, Jest, ESLint, TypeScript and web build at 7da959d. Exit code 0.
+added 621 packages in 28s
+Test Suites: 1 skipped, 1 passed, 1 of 2 total
+Tests:       1 skipped, 6 passed, 7 total
+> eslint services lib scripts tests
+> tsc --noEmit
+▲ Next.js 16.5.3 (webpack)
+✓ Compiled successfully in 7.9s
+  Finished TypeScript in 3.3s ...
+✓ Generating static pages using 2 workers (4/4) in 165ms

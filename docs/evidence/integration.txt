@@ -1,0 +1,6 @@
+PASS viewer, owner approval, CSRF, origin, SHA and digest gates
+PASS key replay, conflict, tenant isolation and cancellation
+PASS 20 duplicate deliveries and second delivery key map to one release
+PASS fork blocked, PR isolated and removed
+PASS revocation on open stream, ordered resume, linked retry
+PASS write-only secrets and IDE scope

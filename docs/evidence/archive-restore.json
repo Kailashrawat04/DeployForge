@@ -1,0 +1,10 @@
+{
+  "durationMs": 1135,
+  "baselineReleases": 111,
+  "restoredReleases": 111,
+  "lost": 0,
+  "verifiedImages": 14,
+  "matched": 12,
+  "changedAfterSnapshot": 0,
+  "encryptedBytes": 73564
+}

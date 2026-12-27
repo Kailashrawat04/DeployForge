@@ -1,0 +1,6 @@
+{"revision":"A","generation":2,"status":"ready","digest":"sha256:cbd9f3ca17173bdf4142732701565f2db8ccdea8a9821e331092fcd83abd7146","error":null,"attempt":1,"live":"A","switched":"2026-12-27T07:15:13.763Z"}
+{"revision":"B","generation":3,"status":"failed","digest":"sha256:00b4452476a4be3f782298943a78ed5b2647223a47257f592c6d766fd22d110b","error":"GET /health returned 503 for revision B. Check the service dependency. Traffic was not switched.","attempt":1,"live":"A","switched":null}
+{"revision":"C","generation":4,"status":"ready","digest":"sha256:45326b6e85ae9bfcadef25f96e282f06dd624eeb0afa33dd7e67a137b68cf5b6","error":null,"attempt":1,"live":"C","switched":"2026-12-27T07:15:18.195Z"}
+{"revision":"A","generation":5,"status":"ready","digest":"sha256:cbd9f3ca17173bdf4142732701565f2db8ccdea8a9821e331092fcd83abd7146","error":null,"attempt":0,"live":"A","switched":"2026-12-27T07:15:18.756Z"}
+{"rollbackMs":577,"samples":["A","A","A","A"]}
+{"durationMs":2683,"baselineReleases":111,"restoredReleases":111,"lost":0,"verifiedImages":13,"matched":12,"changedAfterSnapshot":0,"encryptedBytes":73358}

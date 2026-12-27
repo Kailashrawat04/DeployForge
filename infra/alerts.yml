@@ -1,0 +1,18 @@
+groups:
+  - name: deployforge
+    rules:
+      - alert: RouteDegraded
+        expr: forge_release{measure="degraded"} > 0
+        for: 30s
+        annotations:
+          summary: Review controller traces and reconcile the active route
+      - alert: LeaseOrQueueStalled
+        expr: forge_release{measure="queue_age_seconds"} > 90 or forge_release{measure="expired_leases"} > 0
+        for: 1m
+        annotations:
+          summary: Inspect worker readiness and outbox dispatch
+      - alert: APIErrorSpike
+        expr: sum(rate(forge_rejected_total{code="503"}[5m])) > 0.5
+        for: 3m
+        annotations:
+          summary: Check database availability and service quotas

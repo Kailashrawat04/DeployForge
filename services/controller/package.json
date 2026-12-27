@@ -1,0 +1,1 @@
+{"name":"@forge/controller","version":"1.0.0","private":true,"type":"module","scripts":{"start":"node index.ts","build":"tsc --noEmit -p ../../tsconfig.json"}}

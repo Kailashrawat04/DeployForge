@@ -1,0 +1,287 @@
+openapi: 3.1.0
+info:
+  title: DeployForge control API
+  version: 1.0.0
+  description: Use origin http://localhost:8080 for local browser writes. Authorization and the environment's current owner are checked by the API.
+servers:
+  - url: http://localhost:8080/api
+security:
+  - Session: []
+paths:
+  /mode:
+    get:
+      security: []
+      operationId: mode
+      responses: {'200': {description: Local fixture switch}}
+  /login:
+    post:
+      security: []
+      operationId: loginFixture
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [id]
+              additionalProperties: false
+              properties:
+                id: {enum: [owner, dev, viewer, guest]}
+      responses:
+        '200': {description: Sets the df cookie and returns csrf}
+        '403': {description: Invalid origin}
+  /logout:
+    post:
+      operationId: logout
+      parameters: [{$ref: '#/components/parameters/CSRF'}]
+      requestBody: {$ref: '#/components/requestBodies/Empty'}
+      responses:
+        '200': {description: Session and IDE credentials revoked}
+  /workspace:
+    get:
+      operationId: workspace
+      responses:
+        '200': {description: User, projects, environment health, desired and observed generations, approved revisions, secret names and rotation timestamps}
+        '401': {description: Sign in required}
+  /deployments:
+    get:
+      operationId: history
+      parameters:
+        - {in: query, name: env, required: true, schema: {type: string}}
+      responses:
+        '200': {description: Up to 50 latest attempts plus aggregate usage}
+    post:
+      operationId: deploy
+      security:
+        - Session: []
+          CSRFHeader: []
+        - ScopedIDE: []
+      parameters: [{$ref: '#/components/parameters/RetryKey'}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [env, sha]
+              properties:
+                env: {$ref: '#/components/schemas/Env'}
+                sha: {type: string, pattern: '^[0-9a-f]{40}$'}
+                approve: {type: boolean, description: Mandatory true for production with owner session}
+                retry: {type: string, format: uuid}
+      responses:
+        '202': {$ref: '#/components/responses/Accepted'}
+        '403': {description: Role or approval missing}
+        '409': {description: Changed request under the same key}
+        '422': {description: Schema or source policy rejected}
+        '429': {description: Rate or queue limit, headers: {Retry-After: {schema: {type: integer}}}}
+        '503': {description: Service unavailable}
+  /deployments/{id}:
+    parameters: [{$ref: '#/components/parameters/Id'}]
+    get:
+      operationId: deployment
+      responses:
+        '200':
+          description: Sanitized deployment detail
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Release'}
+        '404': {description: Absent or not visible}
+  /deployments/{id}/events:
+    parameters: [{$ref: '#/components/parameters/Id'}]
+    get:
+      operationId: events
+      parameters:
+        - {name: Last-Event-ID, in: header, schema: {type: string}}
+        - {name: after, in: query, schema: {type: string, pattern: '^[0-9]{1,18}$'}}
+      responses:
+        '200':
+          description: Last-Event-ID overrides after. The done event ends the stream. Reconnect after disconnect.
+          content:
+            text/event-stream:
+              schema: {type: string}
+        '401': {description: Expired or revoked}
+        '404': {description: Release not visible}
+  /cancellations:
+    post:
+      operationId: cancel
+      parameters: [{$ref: '#/components/parameters/CSRF'}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/Job'}
+      responses:
+        '200': {description: Idempotent cancellation of nonterminal operation}
+  /rollbacks:
+    post:
+      operationId: rollback
+      parameters: [{$ref: '#/components/parameters/RetryKey'}, {$ref: '#/components/parameters/CSRF'}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [env, digest]
+              properties:
+                env: {$ref: '#/components/schemas/Env'}
+                digest: {type: string, pattern: '^sha256:[0-9a-f]{64}$'}
+                approve: {type: boolean}
+      responses:
+        '202': {$ref: '#/components/responses/Accepted'}
+        '409': {description: No retained compatible release or key conflict}
+  /webhooks/github:
+    post:
+      operationId: githubDelivery
+      security:
+        - WebhookHMAC: []
+      parameters:
+        - {name: X-GitHub-Event, in: header, required: true, schema: {enum: [push, pull_request]}}
+        - {name: X-GitHub-Delivery, in: header, required: true, schema: {type: string}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [installation,repository]
+              properties:
+                installation: {type: object, required: [id], properties: {id: {type: integer}}}
+                repository: {type: object, required: [full_name], properties: {full_name: {type: string}}}
+                ref: {const: refs/heads/main}
+                after: {type: string}
+                action: {enum: [opened, synchronize, closed]}
+                number: {type: integer}
+                pull_request: {type: object}
+              oneOf:
+                - {required: [ref,after]}
+                - {required: [action,number,pull_request]}
+      responses:
+        '202': {description: Delivery persisted. Response id is null on closure.}
+        '401': {description: HMAC verification failed}
+        '409': {description: Changed delivery data}
+  /imports:
+    post:
+      operationId: importFixture
+      parameters: [{$ref: '#/components/parameters/CSRF'}]
+      requestBody:
+        content:
+          application/json:
+            schema: {type: object, required: [repo,branch], properties: {repo: {const: nova-api}, branch: {const: main}}}
+      responses: {'200': {description: Imported project ID}}
+  /settings:
+    post:
+      operationId: updateSettings
+      parameters: [{$ref: '#/components/parameters/CSRF'}]
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [env,port,path,compatible]
+              properties:
+                env: {$ref: '#/components/schemas/Env'}
+                port: {const: 3000}
+                path: {const: /health}
+                compatible: {type: boolean}
+      responses: {'200': {description: Environment preset saved}}
+  /secrets:
+    post:
+      operationId: rotate
+      parameters: [{$ref: '#/components/parameters/CSRF'}]
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [env,name,value]
+              properties:
+                env: {$ref: '#/components/schemas/Env'}
+                name: {type: string, pattern: '^[A-Z][A-Z0-9_]{1,60}$'}
+                value: {type: string, writeOnly: true, minLength: 1, maxLength: 2048}
+      responses: {'200': {description: Value sealed}}
+  /domains:
+    post:
+      operationId: verifyFixtureDomain
+      parameters: [{$ref: '#/components/parameters/CSRF'}]
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [env,host]
+              properties:
+                env: {$ref: '#/components/schemas/Env'}
+                host: {type: string}
+                txt: {type: string}
+      responses: {'200': {description: Challenge created or simulated DNS match}}
+  /ide:
+    post:
+      operationId: issueToken
+      parameters: [{$ref: '#/components/parameters/CSRF'}]
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [env]
+              properties:
+                env: {$ref: '#/components/schemas/Env'}
+      responses: {'200': {description: Single-preview deploy token valid for ten minutes}}
+  /audit:
+    get:
+      operationId: audit
+      responses: {'200': {description: Latest 100 events for the owner's organization}}
+  /live:
+    get:
+      security: []
+      operationId: live
+      responses: {'200': {description: Process alive}}
+  /ready:
+    get:
+      security: []
+      operationId: ready
+      responses: {'200': {description: Database connected}}
+components:
+  securitySchemes:
+    Session: {type: apiKey, in: cookie, name: df}
+    CSRFHeader: {type: apiKey, in: header, name: X-CSRF}
+    ScopedIDE: {type: http, scheme: bearer}
+    WebhookHMAC: {type: apiKey, in: header, name: X-Hub-Signature-256}
+  parameters:
+    CSRF: {name: X-CSRF, in: header, required: true, schema: {type: string}}
+    RetryKey: {name: Idempotency-Key, in: header, required: true, schema: {type: string, minLength: 8, maxLength: 100}}
+    Id: {name: id, in: path, required: true, schema: {type: string, format: uuid}}
+  requestBodies:
+    Empty:
+      content:
+        application/json:
+          schema: {type: object}
+  responses:
+    Accepted:
+      description: Durable operation ID, including when replaying the same request
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Job'}
+  schemas:
+    Env: {type: string, pattern: '^[a-z0-9-]{1,60}$'}
+    Job: {type: object, required: [id], properties: {id: {type: string, format: uuid}}}
+    Release:
+      type: object
+      required: [id,env,generation,sha,revision,status,created]
+      properties:
+        id: {type: string, format: uuid}
+        env: {$ref: '#/components/schemas/Env'}
+        generation: {type: integer}
+        sha: {type: string}
+        revision: {enum: [A,B,C]}
+        status: {enum: [queued,building,checking,switching,ready,failed,cancelled,superseded]}
+        digest: {type: [string,'null']}
+        trace: {type: string}
+        created: {type: string, format: date-time}
+        started: {type: [string,'null'], format: date-time}
+        switched_at: {type: [string,'null'], format: date-time}
+        finished: {type: [string,'null'], format: date-time}
