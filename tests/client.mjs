@@ -3,13 +3,13 @@ import assert from 'node:assert/strict'
 import http from 'node:http'
 export const base = 'http://localhost:8080'
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
-export async function login(id = 'owner') {
+export async function login(id = 'owner', password) {
   const res = await fetch(base + '/api/login', {
     method: 'POST',
     headers: { 'content-type': 'application/json', origin: base },
-    body: JSON.stringify({ id }),
+    body: JSON.stringify({ id, password }),
   })
-  assert.equal(res.status, 200, 'Start the fixture services first')
+  assert.equal(res.status, 200, 'Check the account password or start the disposable demo for test clients')
   const cookie = res.headers.get('set-cookie').split(';')[0]
   const csrf = (await res.json()).csrf
   const raw = (path, body, key = randomUUID(), extra = {}) =>

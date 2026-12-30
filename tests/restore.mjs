@@ -1,8 +1,8 @@
 // Local restore drill. A fresh database is created and only that temporary database is removed.
-import { randomBytes, createCipheriv, createDecipheriv } from 'node:crypto'
+import { randomBytes } from 'node:crypto'
 import { execFileSync } from 'node:child_process'
 import { loadEnvFile } from 'node:process'
-import { mkdtempSync, writeFileSync, readFileSync, rmSync } from 'node:fs'
+import { mkdtempSync, writeFileSync, readFileSync, rmSync, readdirSync, existsSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import pg from 'pg'
@@ -15,8 +15,6 @@ assert(['forge_drill', 'forge'].includes(db))
 assert(['127.0.0.1', 'localhost'].includes(process.env.PGHOST))
 const target = 'df_verify_' + randomBytes(6).toString('hex')
 const dir = mkdtempSync(join(tmpdir(), 'forge-restore-'))
-const key = randomBytes(32),
-  nonce = randomBytes(12)
 const original = new pg.Client()
 const restored = new pg.Client({ database: target })
 let created = false
@@ -24,18 +22,32 @@ const start = Date.now()
 try {
   await original.connect()
   const baseline = (await original.query('select id from releases order by created')).rows
-  const bytes = execFileSync('pg_dump', ['-Fc', '--no-owner', db], { maxBuffer: 256 * 1024 ** 2 })
-  const cipher = createCipheriv('aes-256-gcm', key, nonce)
-  const enc = Buffer.concat([cipher.update(bytes), cipher.final()])
-  const file = join(dir, 'sealed')
-  writeFileSync(file, enc, { mode: 0o600 })
-  const decipher = createDecipheriv('aes-256-gcm', key, nonce)
-  decipher.setAuthTag(cipher.getAuthTag())
-  const dump = Buffer.concat([decipher.update(readFileSync(file)), decipher.final()])
+  execFileSync(process.execPath, ['scripts/backup.mjs', 'once'], {
+    env: { ...process.env, BACKUP_DIR: dir, PGUSER: 'df_backup', PGPASSWORD: process.env.BACKUP_PASSWORD },
+  })
+  const file = join(
+    dir,
+    readdirSync(dir).find((name) => name.endsWith('.dfb'))
+  )
+  const enc = readFileSync(file)
+  const decoded = join(dir, 'verified.dump')
+  const modified = join(dir, 'changed.dfb')
+  const bad = Buffer.from(enc)
+  bad[16] ^= 1
+  writeFileSync(modified, bad)
+  const open = (input) =>
+    execFileSync(process.execPath, ['scripts/backup.mjs', 'open', input, decoded], { stdio: 'pipe' })
+  assert.throws(() => open(modified))
+  assert(!existsSync(decoded))
+  open(file)
+  const dump = readFileSync(decoded)
   execFileSync('createdb', [target])
   created = true
   execFileSync('pg_restore', ['--no-owner', '--exit-on-error', '--dbname', target], { input: dump })
   await restored.connect()
+  for (const table of ['sessions', 'ide_tokens', 'login_flow', 'request_limits'])
+    assert.equal((await restored.query('SELECT 1 FROM ' + table + ' LIMIT 1')).rowCount, 0)
+  console.log('PASS encrypted backup, integrity rejection, no auth sessions restored')
   const ids = new Set((await restored.query('select id from releases')).rows.map((r) => r.id))
   const lost = baseline.filter((r) => !ids.has(r.id)).length
   assert.equal(lost, 0)
@@ -73,7 +85,6 @@ try {
     })
   )
 } finally {
-  key.fill(0)
   await restored.end().catch(() => {})
   await original.end()
   if (created) execFileSync('dropdb', [target])

@@ -18,11 +18,13 @@ E2E=1 FULL_PROBE=1 bash tests/local-stack.sh
 
 If you have Chromium already, set CHROMIUM_PATH to the full executable path. The emitter only writes screenshots when CAPTURE points to an existing directory. Native development with `npm run dev` expects PostgreSQL, Redis and the registry running separately. Use a dedicated forge database with admin migration privileges. Set PGHOST, PGDATABASE, PGUSER and PGPASSWORD to your **local test** cluster. Redis uses REDIS_PASSWORD from the generated file. No raw PostgreSQL or Redis ports are mapped by Compose.
 
+Native development uses password mode unless explicitly set to fixture. On the local native test cluster, use `npm run password -- owner --native` after migration. This mode expects a loopback PostgreSQL server with database and administrator both named forge. The isolated shell harness deliberately selects fixture mode, which uses the same reviewed deployments. It also starts two additional password APIs for an integration check.
+
 ## Test matrix
 
 | Check | Command | Expected outcome |
 | --- | --- | --- |
-| Unit tests | npm test | Six source, scan, archive, signature, redaction and detection cases. The container suite is skipped by default. |
+| Unit tests | npm test | Eight checks cover source, scan, archive, signature, redaction, detection, password hashing and circuit recovery. The container suite is skipped by default. |
 | Containers | TESTCONTAINERS=1 npm test | Isolated PostgreSQL and Redis containers plus a native Nest API and dispatcher. Requires Docker and a free API port. |
 | Local routing | FULL_PROBE=1 npm run smoke | A healthy, B rejected with 503, C healthy, A restored in under 30 seconds. Zero samples of B. |
 | Authorization | npm run test:integration | Synthetic signed events, duplicate and key conflicts, denied writes, revoked stream, cursor resume, secret isolation and scoped IDE action. |
@@ -69,6 +71,22 @@ The last two queries should return no rows. Do not force a release to ready with
 | Suspected integrity issue | Stop the affected worker and controller, isolate execution, preserve sanitized trace IDs, invalidate sessions and rotate affected keys. Verify the approved source and signed artifacts independently before restoring a healthy target. Record cause, owner and regression test. |
 
 ## Backup and hosted trial
+
+The default Compose backup service runs on startup if a new snapshot is due and checks every 15 minutes. Each successful run streams a custom-format `pg_dump` through AES-256-GCM, uses a fresh nonce, then atomically renames the sealed file. It retains the newest seven successful snapshots. Sessions, IDE grants, login flows and throttle counters are excluded. The health check fails if no snapshot is newer than 26 hours. The dedicated database role can read all data in this private cluster. Keep other applications on separate clusters.
+
+Check status and export a copy to a private, ignored folder. Run the final command only during an authorized restore drill on a trusted machine. It creates an unencrypted dump and refuses to overwrite a file.
+
+```powershell
+docker compose ps backups
+docker compose logs --tail 10 backups
+New-Item -ItemType Directory -Force .state/snapshots
+docker compose cp backups:/backups/. .state/snapshots/
+$copy = Get-ChildItem .state/snapshots/*.dfb | Sort-Object Name | Select-Object -Last 1
+node scripts/backup.mjs open $copy.FullName .state/verified.dump
+```
+
+Retain an independent off-machine copy of the sealed data, registry and keys. Keep `BACKUP_KEY` separate from the exported snapshot. Database snapshots alone cannot reconstruct the registry, recover a lost vault key or undo a data migration. A local volume shares the host failure domain and the reset command removes it. For a recovery drill provision fresh PostgreSQL 17 with the same service roles, restore into an empty database using `pg_restore --no-owner --exit-on-error --dbname <isolated_database> .state/verified.dump`, verify the counts and image signatures, then dispose of plaintext securely. Never direct a drill at the serving database.
+
 
 The local drill encrypts the database dump in a temporary directory and verifies its authentication tag before pg_restore. It checks all baseline release IDs, pulls retained signed images from the original local registry and compares restored routes to public health. It reports any legitimate state changes after the snapshot separately. The key exists only in process memory. The drill deliberately discards its encrypted file and test database.
 

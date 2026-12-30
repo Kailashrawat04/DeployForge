@@ -5,37 +5,62 @@ import { NestFactory } from '@nestjs/core'
 import type { Request, Response } from 'express'
 import { createCipheriv, randomBytes } from 'node:crypto'
 import { z } from 'zod'
-import { trace } from '@opentelemetry/api'
-import { register, collectDefaultMetrics, Counter } from 'prom-client'
+import { trace, SpanStatusCode } from '@opentelemetry/api'
+import { register, collectDefaultMetrics, Counter, Histogram } from 'prom-client'
 import { db, one, origin, random, equal, bind, required, tx } from '../../lib/common.ts'
 import { submit, authorize, check, audit, Failure, addProject } from '../../lib/state.ts'
 import { hash, revisions } from '../../lib/source.ts'
 import { approved, begin, callback, webhook } from './providers.ts'
 import { log } from '../../lib/common.ts'
-const fixture = process.env.AUTH_MODE === 'fixture'
+import { verifyPassword } from '../../lib/password.ts'
+import { auditPage, history, limit, disconnectCache } from './reads.ts'
+import { avatar } from './avatar.ts'
+const authMode = z.enum(['fixture', 'password', 'oidc']).parse(process.env.AUTH_MODE)
+const fixture = authMode === 'fixture'
+const passwordMode = authMode === 'password'
 if (fixture && !['http://localhost:8080', 'http://localhost:8088'].includes(origin))
   throw Error('Fixture mode requires localhost')
-const secure = origin.startsWith('https:') ? '; Secure' : ''
-if (!fixture && !secure) throw Error('OIDC requires HTTPS')
+if (!fixture && !origin.startsWith('https:') && !(passwordMode && origin === 'http://localhost:8080'))
+  throw Error('HTTPS required')
+const secure = fixture ? '' : '; Secure'
 const env = z.string().regex(/^[a-z0-9-]{1,60}$/)
 const sha = z.string().regex(/^[0-9a-f]{40}$/)
 const target = z.object({ env, approve: z.boolean().optional() })
 const build = target.extend({ sha, retry: z.uuid().optional() }).strict()
 const undo = target.extend({ digest: z.string().regex(/^sha256:[a-f0-9]{64}$/) }).strict()
 const key = z.string().regex(/^[\w-]{8,100}$/)
-const counters = new Map<string, { n: number; until: number }>()
-function limit(k: string, max: number) {
-  const entry = counters.get(k) ?? { n: 0, until: Date.now() + 60000 }
-  if (entry.until < Date.now()) {
-    entry.n = 0
-    entry.until = Date.now() + 60000
-  }
-  counters.set(k, entry)
-  check(++entry.n <= max, 429, 'Too many requests')
+const latency = new Histogram({
+  name: 'forge_api_request_duration_seconds',
+  help: 'API wall time excluding health checks',
+  labelNames: ['route', 'method'],
+  buckets: [0.005, 0.01, 0.025, 0.05, 0.1, 0.2, 0.3, 0.4, 0.5, 0.75, 1, 2, 5, 10],
+})
+function routeOf(path: string) {
+  if (/^\/deployments\/[a-f0-9-]{36}$/.test(path)) return '/deployments/:id'
+  return [
+    '/live',
+    '/ready',
+    '/mode',
+    '/workspace',
+    '/avatar',
+    '/audit',
+    '/login',
+    '/logout',
+    '/webhooks/github',
+    '/oidc',
+    '/oidc/callback',
+    '/deployments',
+    '/rollbacks',
+    '/cancellations',
+    '/imports',
+    '/settings',
+    '/secrets',
+    '/domains',
+    '/ide',
+  ].includes(path)
+    ? path
+    : 'other'
 }
-setInterval(() => {
-  for (const [k, v] of counters) if (v.until < Date.now()) counters.delete(k)
-}, 60000).unref()
 collectDefaultMetrics()
 import './metrics.ts'
 const errors = new Counter({
@@ -43,18 +68,24 @@ const errors = new Counter({
   help: 'Rejected requests',
   labelNames: ['code'],
 })
-const sendSession = async (req: Request, res: Response, id: string) => {
-  const member = await one(db, 'select * from members where id=$1 and enabled', [id])
-  check(member, 403, 'Access denied')
+const sendSession = async (req: Request, res: Response, id: string, seenHash?: string) => {
   const token = random(),
     csrf = random()
   const prior = await sessionUser(req)
-  if (prior) await db.query('DELETE FROM sessions WHERE hash=$1', [prior.hash])
-  await db.query("INSERT INTO sessions VALUES($1,$2,$3,now()+interval '1 hour')", [
-    hash(token),
-    member.id,
-    csrf,
-  ])
+  await tx(async (c) => {
+    await c.query("select pg_advisory_xact_lock(hashtext('account/'||$1))", [id])
+    if (passwordMode) {
+      const current = await one(c, 'SELECT password_hash FROM credentials WHERE member=$1', [id])
+      check(current && current.password_hash === seenHash, 401, 'Invalid account or password')
+    }
+    check(await one(c, 'select id from members where id=$1 and enabled', [id]), 403, 'Access denied')
+    if (prior) await c.query('DELETE FROM sessions WHERE hash=$1', [prior.hash])
+    await c.query("INSERT INTO sessions VALUES($1,$2,$3,now()+interval '1 hour')", [
+      hash(authMode + ':' + token),
+      id,
+      csrf,
+    ])
+  })
   res.setHeader(
     'Set-Cookie',
     'df=' + token + '; HttpOnly; SameSite=Strict; Max-Age=3600; Path=/api' + secure
@@ -72,15 +103,29 @@ async function workspace(user: any) {
   ).rows
   const environments = (
     await db.query(
-      `SELECT e.*,a.sha,a.digest,a.revision,
- (SELECT coalesce(json_agg(json_build_object('name',s.name,'rotated',s.rotated)), '[]') FROM secrets s WHERE s.env=e.id) secrets,
- (SELECT coalesce(json_agg(d), '[]') FROM domains d WHERE d.env=e.id) domains
- FROM environments e JOIN projects p ON p.id=e.project LEFT JOIN releases a ON a.id=e.active WHERE p.org=$1 AND NOT e.closed ORDER BY stage='production' DESC,stage`,
-      [user.org]
+      `WITH visible AS MATERIALIZED (
+ SELECT e.*,a.sha,a.digest,a.revision FROM environments e JOIN projects p ON p.id=e.project
+ LEFT JOIN releases a ON a.id=e.active WHERE p.org=$1 AND NOT e.closed
+ ), names AS (
+ SELECT s.env,json_agg(json_build_object('name',s.name,'rotated',s.rotated) ORDER BY s.name) names
+ FROM secrets s JOIN visible v ON s.env=v.id GROUP BY s.env
+ ), hosts AS (
+ SELECT d.env,json_agg(CASE WHEN $2='viewer' OR ($2='maintainer' AND v.stage='production') THEN to_jsonb(d)-'challenge' ELSE to_jsonb(d) END ORDER BY d.host) hosts FROM domains d JOIN visible v ON d.env=v.id GROUP BY d.env
+ )
+ SELECT v.*,coalesce(n.names,'[]') secrets,coalesce(h.hosts,'[]') domains
+ FROM visible v LEFT JOIN names n ON n.env=v.id LEFT JOIN hosts h ON h.env=v.id
+ ORDER BY v.stage='production' DESC,v.stage,v.id`,
+      [user.org, user.role]
     )
   ).rows
   return {
-    user: { id: user.id, name: user.name, role: user.role, organization: user.organization },
+    user: {
+      id: user.id,
+      name: user.name,
+      avatar: user.avatar,
+      role: user.role,
+      organization: user.organization,
+    },
     csrf: user.csrf,
     fixture,
     projects,
@@ -100,25 +145,31 @@ async function handle(req: Request & { rawBody?: Buffer }, res: Response, tid: s
     await db.query('select 1')
     return { ok: true }
   }
-  if (!post && path === '/mode') return { fixture }
+  if (!post && path === '/mode') return { fixture, authMode }
   if (post && path === '/webhooks/github') {
-    limit('hook', 180)
-    const id = await webhook(req.rawBody ?? Buffer.alloc(0), req.headers, body, tid)
+    await limit('hook', 180)
+    const id = await webhook(req.rawBody ?? Buffer.alloc(0), req.headers, body, tid, context.span)
     res.status(202)
     return { id }
   }
   const ide = req.headers.authorization?.startsWith('Bearer ')
   if (req.headers.origin || (post && !ide)) check(req.headers.origin === origin, 403, 'Invalid origin')
   if (post) check(req.is('application/json'), 415, 'JSON required')
-  if (post && path === '/login' && fixture) {
-    limit('login/' + req.ip, 200)
-    const { id } = z
-      .object({ id: z.enum(['owner', 'dev', 'viewer', 'guest']) })
+  if (post && path === '/login' && (fixture || passwordMode)) {
+    await limit('login/' + req.ip, fixture ? 200 : 40)
+    const { id, password } = z
+      .object({ id: z.enum(['owner', 'dev', 'viewer', 'guest']), password: z.string().max(256).optional() })
       .strict()
       .parse(body)
+    if (passwordMode) {
+      await limit('password/' + id, 8)
+      const rec = await one(db, 'SELECT password_hash FROM credentials WHERE member=$1', [id])
+      check(await verifyPassword(password ?? '', rec?.password_hash), 401, 'Invalid account or password')
+      return { csrf: await sendSession(req, res, id, rec.password_hash) }
+    }
     return { csrf: await sendSession(req, res, id) }
   }
-  if (!post && !fixture && path === '/oidc') {
+  if (!post && authMode === 'oidc' && path === '/oidc') {
     const { state, url } = await begin()
     res.setHeader(
       'Set-Cookie',
@@ -126,7 +177,7 @@ async function handle(req: Request & { rawBody?: Buffer }, res: Response, tid: s
     )
     return res.redirect(url)
   }
-  if (!post && !fixture && path === '/oidc/callback') {
+  if (!post && authMode === 'oidc' && path === '/oidc/callback') {
     await sendSession(req, res, await callback(req.originalUrl, req.headers.cookie ?? ''))
     return res.redirect('/')
   }
@@ -134,16 +185,20 @@ async function handle(req: Request & { rawBody?: Buffer }, res: Response, tid: s
     ? await one(
         db,
         'SELECT m.*,t.env FROM ide_tokens t JOIN members m ON m.id=t.member WHERE t.hash=$1 AND t.expires>now() AND m.enabled',
-        [hash(req.headers.authorization!.slice(7))]
+        [hash(authMode + ':' + req.headers.authorization!.slice(7))]
       )
     : await sessionUser(req)
   check(user, 401, 'Sign in required')
   context.user = user
   if (ide) check(post && path === '/deployments' && user.env === body?.env, 403, 'Token scope denied')
   else if (post) check(equal(user.csrf, req.header('x-csrf') ?? ''), 403, 'Invalid CSRF token')
-  limit('session/' + (user.hash ?? user.id), post ? 450 : 1000)
+  await limit('session/' + (post ? 'write/' : 'read/') + (user.hash ?? user.id), post ? 450 : 1000)
   if (post) {
-    limit('changes/' + user.org, 600)
+    await limit('changes/' + user.org, 600)
+    if (path === '/avatar') {
+      await limit('photo/' + user.id, 12)
+      return avatar(user.id, body)
+    }
     if (path === '/logout') {
       await db.query('DELETE FROM sessions WHERE hash=$1', [user.hash])
       await db.query('DELETE FROM ide_tokens WHERE member=$1', [user.id])
@@ -154,7 +209,9 @@ async function handle(req: Request & { rawBody?: Buffer }, res: Response, tid: s
       const undoing = path === '/rollbacks'
       const input = undoing ? undo.parse(body) : build.parse(body)
       const k = key.parse(req.header('idempotency-key'))
-      const id = await tx((c) => submit(c, user, input, k, undoing ? 'rollback' : 'deploy', tid))
+      const id = await tx((c) =>
+        submit(c, user, input, k, undoing ? 'rollback' : 'deploy', tid, context.span)
+      )
       res.status(202)
       return { id }
     }
@@ -198,7 +255,7 @@ async function handle(req: Request & { rawBody?: Buffer }, res: Response, tid: s
           check(e.stage === 'preview', 403, 'Preview only')
           const token = random()
           await c.query("INSERT INTO ide_tokens VALUES($1,$2,$3,now()+interval '10 minutes')", [
-            hash(token),
+            hash(authMode + ':' + token),
             user.id,
             e.id,
           ])
@@ -206,15 +263,19 @@ async function handle(req: Request & { rawBody?: Buffer }, res: Response, tid: s
         }
         if (path === '/settings') {
           const s = z
-            .object({ env, port: z.literal(3000), path: z.literal('/health'), compatible: z.boolean() })
+            .object({
+              env,
+              port: z.literal(3000),
+              path: z.literal('/health'),
+              compatible: z.boolean(),
+              autoRollback: z.boolean().optional(),
+            })
             .strict()
             .parse(body)
-          await c.query('UPDATE environments SET port=$2,path=$3,compatible=$4 WHERE id=$1', [
-            e.id,
-            s.port,
-            s.path,
-            s.compatible,
-          ])
+          await c.query(
+            'UPDATE environments SET port=$2,path=$3,compatible=$4,auto_rollback=coalesce($5,auto_rollback) WHERE id=$1',
+            [e.id, s.port, s.path, s.compatible, s.autoRollback]
+          )
         } else if (path === '/secrets') {
           const s = z
             .object({
@@ -253,7 +314,7 @@ async function handle(req: Request & { rawBody?: Buffer }, res: Response, tid: s
             )
             check(inserted.rowCount, 409, 'Domain already reserved')
           } else {
-            check(fixture, 403, 'DNS adapter disabled')
+            check(fixture || passwordMode, 403, 'DNS adapter disabled')
             const result = await c.query(
               "UPDATE domains SET verified=true,certificate='simulated' WHERE env=$1 AND host=$2 AND challenge=$3",
               [e.id, d.host, d.txt]
@@ -266,35 +327,27 @@ async function handle(req: Request & { rawBody?: Buffer }, res: Response, tid: s
     }
   } else {
     if (path === '/workspace') return workspace(user)
+    if (path === '/avatar') {
+      const version = z.uuid().parse(req.query.v)
+      const found = await one(db, 'select photo from avatars where member=$1 and version=$2', [
+        user.id,
+        version,
+      ])
+      check(found, 404, 'Photo unavailable')
+      res.type('image/webp').send(found.photo)
+      return
+    }
     if (path === '/audit') {
       check(user.role === 'owner', 403, 'Owner required')
-      return (
-        await db.query(
-          'SELECT actor,action,trace,target,at FROM audit WHERE org=$1 ORDER BY seq DESC LIMIT 100',
-          [user.org]
-        )
-      ).rows
+      return auditPage(user.org, req.query)
     }
-    if (path === '/deployments') {
-      const e = await authorize(db, user, env.parse(req.query.env))
-      const rows = (
-        await db.query(
-          `SELECT id,generation,actor,kind,parent,revision,sha,status,digest,created,started,finished,switched_at,error,trace FROM releases WHERE env=$1 ORDER BY generation DESC LIMIT 50`,
-          [e.id]
-        )
-      ).rows
-      const usage = await one(
-        db,
-        `SELECT count(*)::int total,count(*) FILTER(WHERE status='ready')::int success,coalesce(sum(extract(epoch FROM (coalesce(built_at,finished,now())-started))),0)::float seconds,(select coalesce(sum(bytes),0)::int from images WHERE project=$2) bytes FROM releases WHERE env=$1`,
-        [e.id, e.project]
-      )
-      return { rows, usage }
-    }
+    if (path === '/deployments')
+      return history(await authorize(db, user, env.parse(req.query.env)), req.query)
     if (path.startsWith('/deployments/')) {
       const id = z.uuid().parse(path.slice(13))
       const r = await one(
         db,
-        'SELECT r.id,r.env,r.generation,r.sha,r.digest,r.revision,r.status,r.kind,r.parent,r.attempt,r.error,r.trace,r.created,r.started,r.finished,r.switched_at FROM releases r JOIN environments e ON e.id=r.env JOIN projects p ON p.id=e.project WHERE r.id=$1 AND p.org=$2',
+        'SELECT r.id,r.env,r.actor,r.generation,r.sha,r.digest,r.revision,r.status,r.kind,r.parent,r.attempt,r.error,r.trace,r.created,r.started,r.finished,r.switched_at FROM releases r JOIN environments e ON e.id=r.env JOIN projects p ON p.id=e.project WHERE r.id=$1 AND p.org=$2',
         [id, user.org]
       )
       check(r, 404, 'Deployment not found')
@@ -305,10 +358,42 @@ async function handle(req: Request & { rawBody?: Buffer }, res: Response, tid: s
 }
 class Api {
   async request(req: Request, res: Response) {
-    const span = trace.getTracer('deployforge').startSpan('api.' + req.method)
+    const route = routeOf(req.path)
+    const method = ['POST', 'GET'].includes(req.method) ? req.method : 'OTHER'
+    const started = performance.now()
+    const span = trace.getTracer('deployforge').startSpan(method + ' ' + route, {
+      attributes: { 'http.route': route, 'http.request.method': method },
+    })
     const tid = span.isRecording() ? span.spanContext().traceId : random().slice(0, 32)
     res.setHeader('x-trace-id', tid)
-    const context: any = {}
+    const timer = setTimeout(() => {
+      if (!res.headersSent) res.status(504).json({ error: 'Request timed out', trace: tid })
+    }, 9000)
+    res.once('finish', () => {
+      clearTimeout(timer)
+      span.setAttribute('http.response.status_code', res.statusCode)
+      if (res.statusCode >= 500) span.setStatus({ code: SpanStatusCode.ERROR })
+      span.end()
+      if (route === '/ready' || route === '/live') return
+      const ms = performance.now() - started
+      latency.observe({ route, method }, ms / 1000)
+      console.info(
+        JSON.stringify({
+          at: new Date().toISOString(),
+          service: 'api',
+          trace: tid,
+          method,
+          route,
+          status: res.statusCode,
+          durationMs: Math.round(ms * 100) / 100,
+        })
+      )
+    })
+    res.once('close', () => {
+      clearTimeout(timer)
+      if (!res.writableFinished) span.end()
+    })
+    const context: any = { span: span.isRecording() ? span.spanContext().spanId : undefined }
     try {
       const data = await handle(req, res, tid, context)
       if (!res.headersSent) res.json(data)
@@ -316,20 +401,20 @@ class Api {
       const status = e instanceof Failure ? e.status : e instanceof z.ZodError ? 422 : 503
       errors.inc({ code: String(status) })
       if (status === 503) console.error(JSON.stringify({ trace: tid, code: (e as any).code ?? 'internal' }))
-      if ([429, 503].includes(status)) res.setHeader('Retry-After', '3')
-      if (req.method === 'POST')
-        await audit(db, context.user, 'denied ' + status, tid, req.path.slice(0, 80)).catch(() => {})
-      res.status(status).json({
-        error:
-          e instanceof Failure
-            ? e.message
-            : status === 422
-              ? 'Invalid request. Check the fields.'
-              : 'Service temporarily unavailable',
-        trace: tid,
-      })
-    } finally {
-      span.end()
+      if (!res.headersSent && [429, 503].includes(status))
+        res.setHeader('Retry-After', status === 429 ? '60' : '3')
+      if (req.method === 'POST' && status !== 429)
+        await audit(db, context.user, 'denied ' + status, tid, route).catch(() => {})
+      if (!res.headersSent)
+        res.status(status).json({
+          error:
+            e instanceof Failure
+              ? e.message
+              : status === 422
+                ? 'Invalid request. Check the fields.'
+                : 'Service temporarily unavailable',
+          trace: tid,
+        })
     }
   }
 }
@@ -345,16 +430,20 @@ const app = await NestFactory.create<NestExpressApplication>(App, {
 })
 app.useBodyParser('json', { limit: '32kb' })
 app.getHttpAdapter().getInstance().disable('x-powered-by')
-await app.listen(4100, bind)
+const server = await app.listen(Number(process.env.API_PORT ?? 4100), bind)
+server.requestTimeout = 12000
+server.headersTimeout = 8000
+server.keepAliveTimeout = 5000
 import http from 'node:http'
 const metrics = http
   .createServer(async (_req, res) => {
     res.setHeader('content-type', register.contentType)
     res.end(await register.metrics())
   })
-  .listen(9101, bind)
+  .listen(Number(process.env.METRICS_PORT ?? 9101), bind)
 process.once('SIGTERM', async () => {
   metrics.close()
+  disconnectCache()
   await app.close()
   await db.end()
 })

@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { useDebounced } from './Controls'
 import { Copy, Search, Sparkles, Terminal, Check, RotateCcw } from 'lucide-react'
 import { type Release, type Stage, when, pending } from './types'
 export function CopyValue({ text, label = 'Copy' }: { text: string; label?: string }) {
@@ -52,7 +53,8 @@ export function Logs({
     })
     return () => source.close()
   }, [job.id])
-  const rows = logs.filter((x) => x.line.toLowerCase().includes(filter.toLowerCase()))
+  const query = useDebounced(filter)
+  const rows = logs.filter((x) => x.line.toLowerCase().includes(query.toLowerCase()))
   const details = rows.map((r) => r.at + ' ' + r.line).join('\n')
   return (
     <section className="panel detail">

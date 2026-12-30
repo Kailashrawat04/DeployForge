@@ -4,7 +4,9 @@ Deploy a reviewed Node.js revision, watch a failed candidate stay out of traffic
 
 ![The release console with a live revision, a failed build and a rollback](docs/evidence/dashboard.png)
 
-**Scope** — A local, single-machine release lab for three reviewed fixture commits. The web app, PostgreSQL transactions, Redis queue, compiler, registry, signing, HTTP candidates, health checks, proxy, and rollback all run locally. The application layer needs the bundled Node runner. GitHub discovery, identity selection and DNS verification use offline fixtures. Do not expose this stack to the internet, add real credentials, or run outside code. Review [the status and measured limits](docs/REPORT.md) before making any performance or security claim.
+**Scope** — A local, single-machine release lab for three reviewed fixture commits. The web app, PostgreSQL transactions, Redis queue, compiler, registry, signing, HTTP candidates, health checks, proxy, and rollback all run locally. The application layer needs the bundled Node runner. The default console checks salted Argon2id hashes for four local accounts. GitHub discovery and DNS verification still use offline fixtures. Do not expose this stack to the internet, add real credentials, or run outside code. Review [the status and measured limits](docs/REPORT.md) before making any performance or security claim.
+
+See the [32-item implementation and verification matrix](docs/UPGRADE.md) for the new controls and their limits.
 
 ## Quick start on Windows
 
@@ -20,15 +22,18 @@ docker compose version
 $env:COMPOSE_PARALLEL_LIMIT = "2"
 npm.cmd ci --ignore-scripts
 npm.cmd run up
+npm.cmd run password -- owner
 docker compose ps
 Start-Process "http://localhost:8080"
 ```
+
+Sign in as **Kai Reed** with the password shown once in PowerShell. Store it in your password manager. Running the password command again rotates it and revokes existing sessions for this account. The other profile IDs are `dev`, `viewer` and `guest`. They have no default passwords. Use a current Chromium browser on `http://localhost:8080`. For a previous installation, back up the private .env and volumes before upgrading and reuse them together. The setup script adds missing cache and backup keys without changing existing keys.
 
 The first build downloads dependencies and base images. The setup script generates a private local `.env`, runs migrations and seeds Northstar, Southwind and the first A deployment. Leave `.env.example` alone. Keep the generated keys with the disposable volumes. Losing the signing or vault keys invalidates retained evidence or encrypted values. Never commit them. Use **localhost** in the address bar because the browser origin is checked.
 
 ### One-command demo
 
-With the services running, use `npm.cmd run smoke`. This creates real operations on the demo production route. Set `$env:FULL_PROBE="1"` first for a minute of one-second probes. Clear it with `Remove-Item Env:FULL_PROBE` afterward.
+With the services running, use `npm.cmd run smoke` and enter the owner password at the hidden prompt. This creates real operations on the demo production route. Set `$env:FULL_PROBE="1"` first for a minute of one-second probes. Clear it with `Remove-Item Env:FULL_PROBE` afterward.
 
 | Step | Dashboard action | Verify at the same URL |
 | --- | --- | --- |
@@ -47,12 +52,26 @@ docker compose run --rm migrate
 npm.cmd run check
 npm.cmd run lint
 npm.cmd test
+```
+
+Re-running the migration service is idempotent.
+
+### Optional isolated browser demo and tests
+
+The following sequence stops the password stack, starts a separate Compose project with different volumes and explicitly allows role switching. Its sample users have no passwords. Only run it on a private test machine. To return to the password stack, use the last two commands.
+
+```powershell
+npm.cmd run down
+npm.cmd run demo
+npm.cmd run smoke
 npm.cmd run test:integration
 npx.cmd playwright install chromium
 npm.cmd run e2e
+npm.cmd run demo:down
+npm.cmd run up
 ```
 
-Re-running the migration service is idempotent. The integration test intentionally changes the preview environment and uses synthetic data. Run the browser check after the smoke test finishes on A. On the first visit, the dashboard chooses a local owner identity. **Local fixture → Switch identity** opens the role selector. Open the project switcher to import the second reviewed Node fixture. A viewer can inspect authorized releases and logs. The second organization cannot access Northstar's records. See [the role matrix](docs/ARCHITECTURE.md).
+The integration test intentionally changes the preview environment and uses synthetic data. Run the browser check after the smoke test finishes on A. On the first visit, the dashboard chooses a local owner identity. **Local fixture → Switch identity** opens the role selector. Open the project switcher to import the second reviewed Node fixture. A viewer can inspect authorized releases and logs. The second organization cannot access Northstar's records. See [the role matrix](docs/ARCHITECTURE.md).
 
 ### Stop, restart, or discard
 
@@ -61,11 +80,17 @@ npm.cmd run down
 npm.cmd run up
 ```
 
-Stopping keeps the database and registry. Use the following reset **only** to remove the two disposable Compose volumes and their data. It requires an explicit flag and retains the local key file.
+Stopping keeps the database and registry. Use the following reset **only** to remove the default project's database, image and local backup volumes and their data. It requires an explicit flag and retains the local key file.
 
 ```powershell
 npm.cmd run reset -- --discard-demo
 ```
+
+### Recovery and monitoring
+
+- Under **Settings**, enable **Automatically roll back unhealthy releases** for an environment. The production owner must enable it. A verified earlier image and a compatible database are required. Keep the option off after a breaking migration.
+- The default stack creates daily encrypted PostgreSQL snapshots. Copy them off the machine and protect the key separately. See [backup and restore](docs/OPERATIONS.md#backup-and-hosted-trial).
+- Use **Deployments** to search all generations and move between pages. **Settings** also accepts an optional profile photo.
 
 ### Other profiles
 

@@ -1,3 +1,5 @@
+import { recordHealth } from './recovery.ts'
+import { stage } from '../../lib/telemetry.ts'
 import http from 'node:http'
 import { db, one, tx, log, health, required, wait, type DB } from '../../lib/common.ts'
 import { verified } from '../../lib/image.ts'
@@ -102,58 +104,68 @@ async function reconcile(env: string) {
       [env]
     )
     if (!e) return
-    const observed = await command(e.host, 'status')
+    const observed = await command(e.host, 'status', { monitor: e.auto_rollback && !e.intent && !e.closed })
     const current = observed.id
     if (current && current === e.active && observed.runtime)
       await c.query('UPDATE environments SET runtime=$1 WHERE id=$2', [observed.runtime, env])
+    if (!e.intent && current && current === e.active && typeof observed.healthy === 'boolean') {
+      if (await recordHealth(c, e, observed.healthy)) return
+    }
     if (!e.intent) return restore(c, e, current)
     const r = await one(c, 'SELECT * FROM releases WHERE id=$1 FOR UPDATE', [e.intent])
+    const end = stage('controller.promote', r.trace, r.id, r.parent_span)
     let error: string | undefined
-    const stale = r.generation !== e.desired || r.status !== 'switching' || e.closed
-    if (stale) error = 'Superseded or cancelled before promotion'
-    else if (r.kind === 'rollback' && !e.compatible) error = 'Database compatibility check failed'
-    else {
-      try {
-        error = await prepare(c, e, r)
-        if (!error && current !== r.id)
-          await command(e.host, 'route', { id: r.id, generation: r.generation, expected: current })
-        if (!error && process.env.TEST_HALT_ROUTE === '1') process.exit(53)
-        if (!error && !(await probe(e.host, r.id, r.revision)))
-          error = 'Public revision mismatch. Restoring previous route.'
-      } catch (cause) {
-        console.warn(JSON.stringify({ trace: r.trace, reason: (cause as Error).message }))
-        error = 'Runtime or registry verification failed. Check service health.'
+    let done = false
+    try {
+      const stale = r.generation !== e.desired || r.status !== 'switching' || e.closed
+      if (stale) error = 'Superseded or cancelled before promotion'
+      else if (r.actor === 'auto-recovery' && !e.auto_rollback) error = 'Automatic recovery was disabled'
+      else if (r.kind === 'rollback' && !e.compatible) error = 'Database compatibility check failed'
+      else {
+        try {
+          error = await prepare(c, e, r)
+          if (!error && current !== r.id)
+            await command(e.host, 'route', { id: r.id, generation: r.generation, expected: current })
+          if (!error && process.env.TEST_HALT_ROUTE === '1') process.exit(53)
+          if (!error && !(await probe(e.host, r.id, r.revision)))
+            error = 'Public revision mismatch. Restoring previous route.'
+        } catch (cause) {
+          console.warn(JSON.stringify({ trace: r.trace, reason: (cause as Error).message }))
+          error = 'Runtime or registry verification failed. Check service health.'
+        }
       }
+      if (error) {
+        await restore(c, e, (await command(e.host, 'status')).id)
+        await command(e.host, 'discard', { id: r.id })
+        await c.query(
+          "UPDATE releases SET status=$2,error=$3,finished=clock_timestamp() WHERE id=$1 AND status='switching'",
+          [r.id, stale ? 'superseded' : 'failed', error]
+        )
+        await c.query('UPDATE environments SET intent=NULL WHERE id=$1', [env])
+        await log(c, r.id, error)
+      } else {
+        await c.query(
+          "UPDATE releases SET status='ready',switched_at=clock_timestamp(),finished=clock_timestamp() WHERE id=$1",
+          [r.id]
+        )
+        await c.query(
+          "UPDATE environments SET active=$2,observed=$3,runtime=NULL,switched_at=(SELECT switched_at FROM releases WHERE id=$2),health='healthy',intent=NULL,bad_checks=0,last_check=NULL WHERE id=$1",
+          [env, r.id, r.generation]
+        )
+        await log(c, r.id, 'Verified public revision ' + r.revision + ' · 100% of traffic switched')
+        if (e.active && e.active !== r.id) await command(e.host, 'discard', { id: e.active })
+      }
+      await audit(
+        c,
+        { id: 'controller', org: e.org },
+        error ? 'promotion rejected' : 'promoted',
+        r.trace,
+        r.id
+      )
+      done = !error
+    } finally {
+      end(!done)
     }
-    if (error) {
-      await restore(c, e, (await command(e.host, 'status')).id)
-      await command(e.host, 'discard', { id: r.id })
-      await c.query(
-        "UPDATE releases SET status=$2,error=$3,finished=clock_timestamp() WHERE id=$1 AND status='switching'",
-        [r.id, stale ? 'superseded' : 'failed', error]
-      )
-      await c.query('UPDATE environments SET intent=NULL WHERE id=$1', [env])
-      await log(c, r.id, error)
-    } else {
-      await c.query(
-        "UPDATE releases SET status='ready',switched_at=clock_timestamp(),finished=clock_timestamp() WHERE id=$1",
-        [r.id]
-      )
-      await c.query(
-        "UPDATE environments SET active=$2,observed=$3,runtime=NULL,switched_at=(SELECT switched_at FROM releases WHERE id=$2),health='healthy',intent=NULL WHERE id=$1",
-        [env, r.id, r.generation]
-      )
-      await log(c, r.id, 'Verified public revision ' + r.revision + ' · 100% of traffic switched')
-      if (e.active && e.active !== r.id) await command(e.host, 'discard', { id: e.active })
-    }
-    await audit(
-      c,
-      { id: 'controller', org: e.org },
-      error ? 'promotion rejected' : 'promoted',
-      r.trace,
-      r.id
-    )
-    console.info(JSON.stringify({ trace: r.trace, job: r.id, env, generation: r.generation, error }))
   })
 }
 let ready = false,
@@ -172,7 +184,14 @@ for (;;) {
       try {
         await reconcile(id)
       } catch (err) {
-        console.error('Reconciliation deferred', id, (err as Error).message)
+        console.error(
+          JSON.stringify({
+            service: 'controller',
+            env: id,
+            event: 'reconciliation deferred',
+            reason: (err as Error).message,
+          })
+        )
         await db.query("UPDATE environments SET health='degraded' WHERE id=$1", [id])
       }
     }

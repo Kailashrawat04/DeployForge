@@ -1,0 +1,39 @@
+Fresh extraction of bd5687c on Linux, Node 24 and Chromium 158. The separate owner rotation check used the same source in the working tree.
+added 621 packages in 31s
+> eslint services lib scripts tests
+Tests:       1 skipped, 8 passed, 9 total
+> tsc --noEmit
+✓ Compiled successfully in 9.8s
+Finished TypeScript in 3.6s ...
+PASS four Compose configurations and Caddy validation
+PASS newer D finished before C
+PASS cancelled build cannot promote
+PASS expired lease fenced. Successful attempts 2
+PASS dispatcher reconstitutes lost Redis job
+PASS recovery TEST_HALT_INTENT
+PASS recovery TEST_HALT_ROUTE
+PASS migration incompatibility blocks rollback
+PASS unavailable scanner fails closed
+{"revision":"A","generation":2,"status":"ready","digest":"sha256:cbd9f3ca17173bdf4142732701565f2db8ccdea8a9821e331092fcd83abd7146","error":null,"attempt":1,"live":"A","switched":"2026-12-28T12:58:54.364Z"}
+{"revision":"B","generation":3,"status":"failed","digest":"sha256:00b4452476a4be3f782298943a78ed5b2647223a47257f592c6d766fd22d110b","error":"GET /health returned 503 for revision B. Check the service dependency. Traffic was not switched.","attempt":1,"live":"A","switched":null}
+{"revision":"C","generation":4,"status":"ready","digest":"sha256:45326b6e85ae9bfcadef25f96e282f06dd624eeb0afa33dd7e67a137b68cf5b6","error":null,"attempt":1,"live":"C","switched":"2026-12-28T12:58:58.358Z"}
+{"revision":"A","generation":5,"status":"ready","digest":"sha256:cbd9f3ca17173bdf4142732701565f2db8ccdea8a9821e331092fcd83abd7146","error":null,"attempt":0,"live":"A","switched":"2026-12-28T12:58:58.799Z"}
+{"rollbackMs":543,"samples":["A","A","A","C"]}
+PASS viewer, owner approval, CSRF, origin, SHA and digest gates
+PASS key replay, conflict, tenant isolation and cancellation
+PASS 20 duplicate deliveries and second delivery key map to one release
+PASS fork blocked, PR isolated and removed
+PASS revocation on open stream, ordered resume, linked retry
+PASS write-only secrets and IDE scope
+{"attempted": 100, "admitted": 100, "deferred": 0, "rejected": 0, "timeouts": 0, "unexpected": 0, "dropped": 0, "ready": 10, "superseded": 90, "projectsServed": 10, "ms": 14960, "p50": 58, "p95": 81, "p99": 106, "maxBuilding": 1, "inFlight": 0}
+PASS encrypted backup, integrity rejection, no auth sessions restored
+{"durationMs":1936,"baselineReleases":111,"restoredReleases":111,"lost":0,"verifiedImages":13,"matched":12,"changedAfterSnapshot":0,"encryptedBytes":79413}
+PASS cursor pagination, search, tenant checks, cache hits and API histogram
+PASS JPEG to private 96px WebP, cross-tenant isolation and removal
+PASS password login, cookie flags, two API replicas, shared throttle, cache outage fallback, session revocation, OTLP receiver
+PASS three injected unhealthy observations, one automatic rollback, confirmed live A, zero rebuilds
+✓  1 tests/dashboard.spec.mjs:2:1 › responsive dashboard, keyboard access, failed release, logs, isolation (5.2s)
+✓  2 tests/dashboard.spec.mjs:39:1 › owner can publish C and roll back to A through the dashboard (14.0s)
+✓  3 tests/dashboard.spec.mjs:59:1 › debounced search, empty state, avatar, optimistic settings with failure recovery and Brotli (2.5s)
+3 passed (22.4s)
+PASS native owner password generation, Chromium sign-in with secure cookie on localhost and password rotation revoking the active session

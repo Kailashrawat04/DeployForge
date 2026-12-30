@@ -32,8 +32,8 @@ services:
     restart: "no"
     network_mode: none
     cap_add: [CHOWN,DAC_OVERRIDE]
-    volumes: [images:/images, database:/postgres]
-    command: ["sh","-ec","chown 1000:1000 /images && chown 70:70 /postgres"]
+    volumes: [images:/images, database:/postgres, snapshots:/backups]
+    command: ["sh","-ec","chown 1000:1000 /images && chown 70:70 /postgres /backups"]
   postgres:
     <<: *safe
     image: postgres:17-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325
@@ -64,6 +64,18 @@ services:
     healthcheck:
       <<: *health
       test: [CMD, redis-cli, ping]
+  cache:
+    <<: *safe
+    image: redis:7-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
+    user: redis
+    networks: [control]
+    tmpfs: ["/data:size=16m,mode=1777","/tmp:size=16m,mode=1777"]
+    environment:
+      REDISCLI_AUTH: ${CACHE_PASSWORD:?}
+    command: [sh, -ec, 'exec redis-server --requirepass "$$REDISCLI_AUTH" --maxmemory 32mb --maxmemory-policy allkeys-lru --save ""']
+    healthcheck:
+      <<: *health
+      test: [CMD, redis-cli, ping]
   registry:
     <<: *safe
     image: registry:2@sha256:a3d8aaa63ed8681a604f1dea0aa03f100d5895b6a58ace528858a7b332415373
@@ -91,22 +103,41 @@ services:
       PGUSER: forge
       PGPASSWORD: ${POSTGRES_PASSWORD}
       API_PASSWORD: ${API_PASSWORD:?}
+      BACKUP_PASSWORD: ${BACKUP_PASSWORD:?}
       LOGS_PASSWORD: ${LOGS_PASSWORD:?}
       CONTROLLER_PASSWORD: ${CONTROLLER_PASSWORD:?}
       WORKER_PASSWORD: ${WORKER_PASSWORD:?}
       DISPATCHER_PASSWORD: ${DISPATCHER_PASSWORD:?}
       LOAD_FIXTURES: ${LOAD_FIXTURES:-0}
+  backups:
+    <<: *safe
+    build: {context: ., dockerfile: services/backup/Dockerfile}
+    networks: [control]
+    depends_on: *ready
+    volumes: [snapshots:/backups]
+    environment:
+      <<: *pg
+      PGUSER: df_backup
+      PGPASSWORD: ${BACKUP_PASSWORD}
+      BACKUP_KEY: ${BACKUP_KEY:?}
+    healthcheck:
+      <<: *health
+      test: ["CMD-SHELL","find /backups -name 'forge-*.dfb' -mmin -1560 | grep -q ."]
   api:
     <<: *safe
     build: {context: ., dockerfile: services/api/Dockerfile}
     networks: [control,frontend]
     depends_on: *ready
     environment:
+      OTEL_SERVICE_NAME: deployforge-api
+      OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
       <<: *pg
       PGUSER: df_api
       PGPASSWORD: ${API_PASSWORD}
       ORIGIN: http://localhost:8080
-      AUTH_MODE: fixture
+      AUTH_MODE: password
+      CACHE_HOST: cache
+      CACHE_PASSWORD: ${CACHE_PASSWORD}
       VAULT_KEY: ${VAULT_KEY:?}
       WEBHOOK_SECRET: ${WEBHOOK_SECRET:?}
     healthcheck:
@@ -120,6 +151,8 @@ services:
       <<: *ready
       redis: {condition: service_healthy}
     environment:
+      OTEL_SERVICE_NAME: deployforge-dispatcher
+      OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
       <<: *pg
       PGUSER: df_dispatcher
       PGPASSWORD: ${DISPATCHER_PASSWORD}
@@ -138,6 +171,8 @@ services:
       registry: {condition: service_healthy}
     mem_limit: 512m
     environment:
+      OTEL_SERVICE_NAME: deployforge-worker
+      OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
       <<: *pg
       PGUSER: df_worker
       PGPASSWORD: ${WORKER_PASSWORD}
@@ -159,6 +194,8 @@ services:
       runner: {condition: service_healthy}
       caddy: {condition: service_healthy}
     environment:
+      OTEL_SERVICE_NAME: deployforge-controller
+      OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
       <<: *pg
       PGUSER: df_controller
       PGPASSWORD: ${CONTROLLER_PASSWORD}
@@ -176,6 +213,8 @@ services:
     depends_on:
       registry: {condition: service_healthy}
     environment:
+      OTEL_SERVICE_NAME: deployforge-runner
+      OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
       RUNNER_SECRET: ${RUNNER_SECRET}
       VERIFY_KEY: ${VERIFY_KEY}
       REGISTRY: http://registry:5000
@@ -190,7 +229,10 @@ services:
     networks: [control,frontend]
     depends_on: *ready
     environment:
+      OTEL_SERVICE_NAME: deployforge-logs
+      OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
       <<: *pg
+      AUTH_MODE: password
       PGUSER: df_logs
       PGPASSWORD: ${LOGS_PASSWORD}
     healthcheck:
@@ -218,7 +260,7 @@ services:
     environment:
       XDG_CONFIG_HOME: /tmp/config
       XDG_DATA_HOME: /tmp/data
-      API_ADDR: api:4100
+      API_HOST: api
       LOGS_ADDR: logs:4101
       WEB_ADDR: web:3000
       EDGE_ADDR: runner:8182
@@ -227,6 +269,7 @@ services:
       <<: *health
       test: ["CMD","wget","-q","-O","/dev/null","--header=Host: localhost","http://127.0.0.1:8080/api/ready"]
 volumes:
+  snapshots:
   database:
   images:
 networks:

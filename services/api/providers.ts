@@ -15,7 +15,13 @@ export const approved = [
   framework: detect(r.files, r.deps),
   enabled: r.id === 'nova-api',
 }))
-export async function webhook(raw: Buffer, headers: any, data: unknown, trace: string) {
+export async function webhook(
+  raw: Buffer,
+  headers: any,
+  data: unknown,
+  trace: string,
+  parentSpan?: string
+) {
   const signature = 'sha256=' + createHmac('sha256', required('WEBHOOK_SECRET')).update(raw).digest('hex')
   check(equal(signature, headers['x-hub-signature-256'] ?? ''), 401, 'Invalid signature')
   const delivery = z
@@ -82,7 +88,8 @@ export async function webhook(raw: Buffer, headers: any, data: unknown, trace: s
         { env, sha },
         env + '/' + sha,
         type === 'push' ? 'push' : 'pr',
-        trace
+        trace,
+        parentSpan
       )
     }
     await c.query('INSERT INTO deliveries VALUES($1,$2,$3)', [delivery, fingerprint, job])

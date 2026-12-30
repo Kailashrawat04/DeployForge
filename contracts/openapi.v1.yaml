@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: DeployForge control API
-  version: 1.0.0
+  version: 1.1.0
   description: Use origin http://localhost:8080 for local browser writes. Authorization and the environment's current owner are checked by the API.
 servers:
   - url: http://localhost:8080/api
@@ -12,11 +12,11 @@ paths:
     get:
       security: []
       operationId: mode
-      responses: {'200': {description: Local fixture switch}}
+      responses: {'200': {description: Returns authMode and fixture}}
   /login:
     post:
       security: []
-      operationId: loginFixture
+      operationId: loginLocal
       requestBody:
         required: true
         content:
@@ -27,9 +27,12 @@ paths:
               additionalProperties: false
               properties:
                 id: {enum: [owner, dev, viewer, guest]}
+                password: {type: string, maxLength: 256, writeOnly: true, description: Required in password mode}
       responses:
         '200': {description: Sets the df cookie and returns csrf}
+        '401': {description: Invalid account or password}
         '403': {description: Invalid origin}
+        '429': {description: Rate limited}
   /logout:
     post:
       operationId: logout
@@ -37,6 +40,33 @@ paths:
       requestBody: {$ref: '#/components/requestBodies/Empty'}
       responses:
         '200': {description: Session and IDE credentials revoked}
+  /avatar:
+    get:
+      operationId: getProfilePhoto
+      parameters:
+        - {in: query, name: v, required: true, schema: {type: string, format: uuid}}
+      responses:
+        '200':
+          description: Private profile photo
+          content:
+            image/webp: {schema: {type: string, format: binary}}
+        '404': {description: No matching photo for this user}
+    post:
+      operationId: saveProfilePhoto
+      parameters: [{$ref: '#/components/parameters/CSRF'}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [data]
+              properties:
+                data: {type: [string, 'null'], maxLength: 31000, description: Base64 raster image or null to remove}
+      responses:
+        '200': {description: Updated photo}
+        '422': {description: Unsupported photo}
   /workspace:
     get:
       operationId: workspace
@@ -48,8 +78,12 @@ paths:
       operationId: history
       parameters:
         - {in: query, name: env, required: true, schema: {type: string}}
+        - {in: query, name: limit, schema: {type: integer, minimum: 1, maximum: 50, default: 20}}
+        - {in: query, name: before, schema: {type: string, pattern: '^[1-9][0-9]{0,17}$'}}
+        - {in: query, name: q, schema: {type: string, maxLength: 100}}
       responses:
-        '200': {description: Up to 50 latest attempts plus aggregate usage}
+        '200': {description: Matching rows with next generation cursor or null and unfiltered usage}
+        '422': {description: Invalid pagination or query}
     post:
       operationId: deploy
       security:
@@ -187,6 +221,7 @@ paths:
                 port: {const: 3000}
                 path: {const: /health}
                 compatible: {type: boolean}
+                autoRollback: {type: boolean, description: Opt in to automatic recovery for this environment}
       responses: {'200': {description: Environment preset saved}}
   /secrets:
     post:
@@ -234,7 +269,10 @@ paths:
   /audit:
     get:
       operationId: audit
-      responses: {'200': {description: Latest 100 events for the owner's organization}}
+      parameters:
+        - {in: query, name: limit, schema: {type: integer, minimum: 1, maximum: 50, default: 20}}
+        - {in: query, name: before, schema: {type: string, pattern: '^[1-9][0-9]{0,17}$'}}
+      responses: {'200': {description: Owner audit rows with next sequence cursor or null}}
   /live:
     get:
       security: []

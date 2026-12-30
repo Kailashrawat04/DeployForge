@@ -30,7 +30,7 @@ const extra = {
   worker: ['REDIS_HOST', 'REDIS_PORT', 'REDIS_PASSWORD', 'REGISTRY', 'SIGN_KEY', 'SCAN_MODE', 'CLAM_HOST'],
   dispatcher: ['REDIS_HOST', 'REDIS_PORT', 'REDIS_PASSWORD'],
   runner: ['VERIFY_KEY', 'RUNNER_SECRET', 'REGISTRY'],
-  api: ['WEBHOOK_SECRET', 'VAULT_KEY'],
+  api: ['WEBHOOK_SECRET', 'VAULT_KEY', 'REDIS_HOST', 'REDIS_PORT', 'REDIS_PASSWORD'],
   controller: ['VERIFY_KEY', 'RUNNER_SECRET', 'RUNNER', 'EDGE_HOST'],
 }
 export function service(name, opts = {}) {
@@ -44,17 +44,11 @@ export function service(name, opts = {}) {
       PGPORT: settings.PGPORT ?? '5432',
     })
   }
-  if (name === 'api') env.AUTH_MODE = 'fixture'
+  if (name === 'api' || name === 'logs') env.AUTH_MODE = settings.AUTH_MODE ?? 'password'
   for (const key of extra[name] ?? []) if (settings[key]) env[key] = settings[key]
-  const next = [
-    'node_modules/next/dist/bin/next',
-    existsSync('services/web/.next/BUILD_ID') ? 'start' : 'dev',
-    'services/web',
-    '-H',
-    '127.0.0.1',
-    '-p',
-    '3000',
-  ]
+  const next = existsSync('services/web/.next/BUILD_ID')
+    ? ['services/web/server.mjs']
+    : ['node_modules/next/dist/bin/next', 'dev', 'services/web', '-H', '127.0.0.1', '-p', '3000']
   const caddy = name === 'caddy'
   const args = caddy
     ? ['run', '--config', 'infra/Caddyfile']

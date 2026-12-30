@@ -10,6 +10,7 @@ export type Stage = {
   observed: number
   desired: number
   compatible: boolean
+  auto_rollback: boolean
   revision: string
   digest: string
   sha: string
@@ -36,7 +37,7 @@ export type Release = {
   parent: string
 }
 export type Workspace = {
-  user: { id: string; name: string; role: string; organization: string }
+  user: { avatar?: string; id: string; name: string; role: string; organization: string }
   csrf: string
   fixture: boolean
   projects: Project[]
@@ -46,9 +47,17 @@ export type Workspace = {
 }
 export type History = {
   rows: Release[]
+  next?: string | null
   usage: { seconds: number; bytes: number; success: number; total: number }
 }
-export type Audit = { at: string; actor: string; action: string; target: string; trace: string }
+export type Audit = {
+  seq: string
+  at: string
+  actor: string
+  action: string
+  target: string
+  trace: string
+}
 export const short = (v: string) => v?.slice(0, 7)
 export const when = (v: string) =>
   v

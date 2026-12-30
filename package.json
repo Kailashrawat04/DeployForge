@@ -27,8 +27,11 @@
     "test:pressure": "node tests/pressure.mjs",
     "test:soak": "node tests/soak.mjs",
     "test:restore": "node tests/restore.mjs",
-    "check:compose": "docker compose config --quiet && docker compose -f compose.yaml -f compose.scale.yaml config --quiet",
-    "scale": "node scripts/setup.mjs && docker compose -f compose.yaml -f compose.scale.yaml up -d --build --wait"
+    "check:compose": "docker compose config --quiet && docker compose -f compose.yaml -f compose.scale.yaml config --quiet && docker compose -f compose.yaml -f compose.demo.yaml config --quiet && docker compose -f compose.yaml -f compose.monitor.yaml config --quiet",
+    "scale": "node scripts/setup.mjs && docker compose -f compose.yaml -f compose.scale.yaml up -d --build --wait",
+    "password": "node scripts/password.mjs",
+    "demo": "node scripts/setup.mjs && docker compose -p deployforge-demo -f compose.yaml -f compose.demo.yaml up -d --build --wait",
+    "demo:down": "docker compose -p deployforge-demo -f compose.yaml -f compose.demo.yaml down"
   },
   "dependencies": {
     "@nestjs/common": "11.2.15",
@@ -49,6 +52,7 @@
     "react-dom": "19.3.1",
     "reflect-metadata": "0.2.2",
     "rxjs": "7.8.2",
+    "sharp": "0.35.6",
     "tailwindcss": "4.3.5",
     "tar-stream": "3.3.0",
     "zod": "4.6.7"

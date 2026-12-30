@@ -23,7 +23,7 @@ for (;;) {
       for (const r of expired.rows) await log(c, r.id, 'Lease expired · ' + r.status)
       if (round++ % 120 === 0)
         await c.query(
-          "DELETE FROM events WHERE at<now()-interval '7 days';DELETE FROM audit WHERE at<now()-interval '90 days'"
+          "DELETE FROM request_limits WHERE expires<now();DELETE FROM events WHERE at<now()-interval '7 days';DELETE FROM audit WHERE at<now()-interval '90 days'"
         )
     })
     // Round-robin by project. Keep rows durable so Redis loss needs no manual replay.

@@ -32,7 +32,7 @@ const enabled = process.env.TESTCONTAINERS === '1'
         REDIS_PASSWORD: '',
         AUTH_MODE: 'fixture',
       }
-      for (const role of ['API', 'WORKER', 'LOGS', 'CONTROLLER', 'DISPATCHER'])
+      for (const role of ['BACKUP', 'API', 'WORKER', 'LOGS', 'CONTROLLER', 'DISPATCHER'])
         env[role + '_PASSWORD'] = randomBytes(32).toString('hex')
       for (const file of ['migrate', 'seed'])
         execFileSync(process.execPath, ['scripts/' + file + '.ts'], { env })

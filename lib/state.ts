@@ -56,7 +56,8 @@ export async function submit(
   body: Action,
   key: string,
   kind = 'deploy',
-  trace = random().slice(0, 32)
+  trace = random().slice(0, 32),
+  parentSpan?: string
 ) {
   const e = await authorize(c, user, body.env, true)
   if (e.stage === 'production')
@@ -107,7 +108,7 @@ export async function submit(
     generation = e.desired + 1
   await c.query('UPDATE environments SET desired=$2 WHERE id=$1', [e.id, generation])
   await c.query(
-    'INSERT INTO releases(id,env,generation,actor,kind,parent,revision,sha,status,digest,trace) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)',
+    'INSERT INTO releases(id,env,generation,actor,kind,parent,revision,sha,status,digest,trace,parent_span) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)',
     [
       id,
       e.id,
@@ -120,6 +121,7 @@ export async function submit(
       kind === 'rollback' ? 'checking' : 'queued',
       body.digest,
       trace,
+      parentSpan,
     ]
   )
   if (kind !== 'rollback') await c.query('INSERT INTO outbox(job) VALUES($1)', [id])

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { once } from 'node:events'
+import { setTimeout as delay } from 'node:timers/promises'
 import { randomUUID } from 'node:crypto'
 import pg from 'pg'
 import { Queue } from 'bullmq'
@@ -11,6 +12,7 @@ assert.equal(
   'Requires disposable forge_drill database and separate local Redis and registry'
 )
 process.env.LOAD_FIXTURES = '1'
+process.env.AUTH_MODE = 'fixture'
 migrate()
 const db = new pg.Client({ password: process.env.PGPASSWORD ?? process.env.POSTGRES_PASSWORD })
 await db.connect()
@@ -106,7 +108,7 @@ try {
     await ready(9104)
     const halted = once(controller, 'exit')
     const job = await deploy(env, point === 'TEST_HALT_ROUTE' ? 'A' : 'C')
-    const [exit] = await Promise.race([halted, sleep(60000, [-1], { ref: false })])
+    const [exit] = await Promise.race([halted, delay(60000, [-1], { ref: false })])
     assert.equal(exit, point === 'TEST_HALT_INTENT' ? 52 : 53)
     const during = await probe(env)
     const state = (

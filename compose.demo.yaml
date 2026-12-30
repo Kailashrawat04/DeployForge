@@ -1,0 +1,8 @@
+# Local disposable test stacks only. Enables one-click account switching.
+services:
+  api:
+    environment:
+      AUTH_MODE: fixture
+  logs:
+    environment:
+      AUTH_MODE: fixture

@@ -6,7 +6,7 @@ trap 'rm -rf -- "$keys"' EXIT
 export COSIGN_PASSWORD="$(openssl rand -hex 32)"
 cosign generate-key-pair --output-key-prefix "$keys/demo"
 cp "$keys/demo.pub" .reports/
-for name in api worker controller runner dispatcher logs web; do
+for name in api worker controller runner dispatcher logs web backups; do
  ref="deployforge-$name:latest"
  id="$(docker image inspect --format '{{.Id}}' "$ref")"
  test -n "$id"

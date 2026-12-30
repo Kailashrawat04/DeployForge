@@ -72,3 +72,35 @@ test('build presets prefer framework dependencies', () => {
   expect(detect(['pyproject.toml'])).toBe('Python')
   expect(() => detect([])).toThrow()
 })
+
+import { encode, verifyPassword } from '../lib/password.ts'
+import { Circuit } from '../lib/breaker.ts'
+test('Argon2id uses fresh salts and rejects missing or mismatched credentials', async () => {
+  const a = await encode('temporary test password')
+  const b = await encode('temporary test password')
+  expect(a.startsWith('$argon2id$')).toBe(true)
+  expect(a).not.toEqual(b)
+  expect(await verifyPassword('temporary test password', a)).toBe(true)
+  expect(await verifyPassword('incorrect', a)).toBe(false)
+  expect(await verifyPassword('anything')).toBe(false)
+})
+test('a failing dependency opens, allows one half-open probe and recovers', async () => {
+  const breaker = new Circuit()
+  const fail = async () => {
+    throw Error('unavailable')
+  }
+  for (let i = 0; i < 3; i++) await expect(breaker.run(fail)).rejects.toThrow('unavailable')
+  await expect(breaker.run(fail)).rejects.toThrow('circuit open')
+  breaker.until = Date.now() - 1
+  let release
+  const probe = breaker.run(
+    () =>
+      new Promise((r) => {
+        release = r
+      })
+  )
+  await expect(breaker.run(fail)).rejects.toThrow('circuit open')
+  release(42)
+  expect(await probe).toBe(42)
+  expect(await breaker.run(async () => 5)).toBe(5)
+})
