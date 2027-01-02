@@ -30,7 +30,7 @@ const extra = {
   worker: ['REDIS_HOST', 'REDIS_PORT', 'REDIS_PASSWORD', 'REGISTRY', 'SIGN_KEY', 'SCAN_MODE', 'CLAM_HOST'],
   dispatcher: ['REDIS_HOST', 'REDIS_PORT', 'REDIS_PASSWORD'],
   runner: ['VERIFY_KEY', 'RUNNER_SECRET', 'REGISTRY'],
-  api: ['WEBHOOK_SECRET', 'VAULT_KEY'],
+  api: ['WEBHOOK_SECRET', 'VAULT_KEY', 'REDIS_HOST', 'REDIS_PORT', 'REDIS_PASSWORD'],
   controller: ['VERIFY_KEY', 'RUNNER_SECRET', 'RUNNER', 'EDGE_HOST'],
 }
 export function service(name, opts = {}) {
