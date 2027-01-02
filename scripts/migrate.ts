@@ -12,6 +12,7 @@ try {
     const exists = (await db.query('select 1 from pg_roles where rolname=$1', ['df_' + role])).rowCount
     await db.query((exists ? 'ALTER' : 'CREATE') + ' ROLE df_' + role + " LOGIN PASSWORD '" + pw + "'")
   }
+  await db.query('GRANT pg_read_all_data TO df_backup')
   for (const file of readdirSync('db')
     .filter((x) => x.endsWith('.sql'))
     .sort()) {
