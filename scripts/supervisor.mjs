@@ -44,7 +44,7 @@ export function service(name, opts = {}) {
       PGPORT: settings.PGPORT ?? '5432',
     })
   }
-  if (name === 'api') env.AUTH_MODE = 'fixture'
+  if (name === 'api' || name === 'logs') env.AUTH_MODE = settings.AUTH_MODE ?? 'password'
   for (const key of extra[name] ?? []) if (settings[key]) env[key] = settings[key]
   const next = existsSync('services/web/.next/BUILD_ID')
     ? ['services/web/server.mjs']
