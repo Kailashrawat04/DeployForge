@@ -10,6 +10,7 @@ export type Stage = {
   observed: number
   desired: number
   compatible: boolean
+  auto_rollback: boolean
   revision: string
   digest: string
   sha: string
@@ -36,7 +37,7 @@ export type Release = {
   parent: string
 }
 export type Workspace = {
-  user: { id: string; name: string; role: string; organization: string }
+  user: { avatar?: string; id: string; name: string; role: string; organization: string }
   csrf: string
   fixture: boolean
   projects: Project[]
