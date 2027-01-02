@@ -843,6 +843,9 @@ export default function Home() {
                       <button className="btn">Request verification</button>
                     </form>
                   )}
+                  {!e.domains.length && (
+                    <p className="muted">No custom domains yet. The local address stays available.</p>
+                  )}
                   {e.domains.map((d) => (
                     <div key={d.host}>
                       <b>{d.host}</b> · Certificate {d.certificate}
