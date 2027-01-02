@@ -15,7 +15,13 @@ export const approved = [
   framework: detect(r.files, r.deps),
   enabled: r.id === 'nova-api',
 }))
-export async function webhook(raw: Buffer, headers: any, data: unknown, trace: string) {
+export async function webhook(
+  raw: Buffer,
+  headers: any,
+  data: unknown,
+  trace: string,
+  parentSpan?: string
+) {
   const signature = 'sha256=' + createHmac('sha256', required('WEBHOOK_SECRET')).update(raw).digest('hex')
   check(equal(signature, headers['x-hub-signature-256'] ?? ''), 401, 'Invalid signature')
   const delivery = z
