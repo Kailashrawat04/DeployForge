@@ -1,5 +1,11 @@
 # Architecture and release invariants
 
+## Changes in this build
+
+The database holds durable release state, sessions, request windows and idempotency records. Neither the API nor the dashboard requires sticky sessions. The Caddy proxy refreshes API addresses every five seconds and selects replicas in round-robin order. The worker and controller can be replicated. The single local runtime owns its process and route map and reconciles from PostgreSQL after a restart. This still has one host failure domain.
+
+When an owner opts in, the controller samples the current routed process directly through the runner. It locks the environment and records observations at least three seconds apart. A good observation clears the count. Three consecutive bad observations permit one recovery job for that active release. A uniqueness constraint prevents a second one. The controller requires a compatible database, a previous verified digest, no competing deployment and a matching active route. It will not automatically roll back an automatic recovery again. The regular promotion path verifies the image and public route before changing the recorded active release. An edge-only outage does not count as an application failure. A missing process still follows the normal restart path.
+
 ## Service ownership
 
 ```mermaid
