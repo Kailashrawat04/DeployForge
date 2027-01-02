@@ -872,16 +872,26 @@ export default function Home() {
               )}
               {page === 'Audit log' && (
                 <div className="panel">
-                  {audit.map((a) => (
-                    <div className="audit" key={a.at + a.trace}>
-                      <b>
-                        {a.actor} · {a.action}
-                      </b>
-                      <span>{when(a.at)}</span>
-                      <code>{a.target}</code>
-                      <small>Trace {a.trace}</small>
-                    </div>
-                  ))}
+                  {fetching ? (
+                    <Skeleton />
+                  ) : !audit.length ? (
+                    <Empty
+                      title="No audit events"
+                      detail="Deployment and settings activity will appear here."
+                    />
+                  ) : (
+                    audit.map((a) => (
+                      <div className="audit" key={a.seq}>
+                        <b>
+                          {a.actor} · {a.action}
+                        </b>
+                        <span>{when(a.at)}</span>
+                        <code>{a.target}</code>
+                        <small>Trace {a.trace}</small>
+                      </div>
+                    ))
+                  )}
+                  {!fetching && <Pager stack={stack} next={auditNext} move={move} />}
                 </div>
               )}
             </>
