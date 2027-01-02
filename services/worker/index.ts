@@ -108,6 +108,7 @@ const worker = new Worker(
         await log(c, id, 'Published ' + image.digest)
         await log(c, id, 'Starting candidate · checking GET /health')
       })
+      success = true
     } catch {
       await tx(async (c) => {
         if (
