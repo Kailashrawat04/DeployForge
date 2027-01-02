@@ -1130,3 +1130,150 @@ dd {
     animation: none !important;
   }
 }
+
+.avatar {
+  flex: none;
+  overflow: hidden;
+}
+.avatar img {
+  width: 35px;
+  height: 35px;
+  object-fit: cover;
+}
+.photo {
+  display: grid;
+  gap: 10px;
+  justify-items: start;
+  padding-top: 18px;
+  border-top: 1px solid var(--border);
+}
+.photo input {
+  max-width: 100%;
+  font-size: 13px;
+}
+input::file-selector-button {
+  border: 1px solid var(--border);
+  background: var(--soft);
+  border-radius: 8px;
+  padding: 8px 13px;
+  cursor: pointer;
+  margin-right: 12px;
+}
+.signin select,
+.signin input {
+  margin-top: 5px;
+  cursor: auto;
+}
+.pager,
+.placeholder,
+.blank {
+  display: flex;
+  align-items: center;
+}
+.pager {
+  border-top: 1px solid var(--border);
+  padding: 14px 18px;
+  justify-content: space-between;
+  gap: 4px;
+}
+.pager button {
+  padding: 7px 11px;
+}
+.blank {
+  flex-direction: column;
+  gap: 8px;
+  text-align: center;
+  padding: 40px 18px;
+}
+.blank svg {
+  color: var(--accent);
+  margin-bottom: 5px;
+}
+.blank p {
+  color: var(--muted);
+  font-size: 13px;
+}
+.placeholder {
+  height: 69px;
+  padding: 15px 21px;
+  gap: 14px;
+}
+.placeholder i,
+.ghost-title,
+.hero.ghost-hero {
+  background: linear-gradient(105deg, #f0f1f7 22%, #fafafe 44%, #f0f1f7 68%);
+  background-size: 220% 100%;
+  animation: shimmer 1.65s infinite;
+  border-radius: 8px;
+}
+.placeholder i:first-child {
+  width: 34px;
+  height: 34px;
+}
+.placeholder i:nth-child(2) {
+  width: 45%;
+  height: 15px;
+}
+.placeholder i:last-child {
+  width: 17%;
+  height: 20px;
+  margin-left: auto;
+}
+.ghost-title {
+  width: 160px;
+  height: 35px;
+  display: block;
+}
+.hero.ghost-hero {
+  min-height: 265px;
+}
+.enter {
+  animation: enterPage 160ms ease-out;
+}
+@keyframes enterPage {
+  from {
+    opacity: 0.55;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+@keyframes shimmer {
+  from {
+    background-position: 100% 0;
+  }
+  to {
+    background-position: -100% 0;
+  }
+}
+html {
+  scrollbar-gutter: stable;
+}
+@media (max-width: 520px) {
+  .sectionhead:has(.search) {
+    align-items: stretch;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .search {
+    max-width: 100%;
+  }
+  .pager {
+    padding-inline: 10px;
+  }
+  .pager .btn {
+    font-size: 12px;
+  }
+  .row {
+    min-width: 0;
+  }
+  .photo,
+  .photo input,
+  .form,
+  .profile,
+  .signin label {
+    min-width: 0;
+  }
+}
