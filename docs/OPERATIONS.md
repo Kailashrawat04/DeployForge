@@ -70,6 +70,22 @@ The last two queries should return no rows. Do not force a release to ready with
 
 ## Backup and hosted trial
 
+The default Compose backup service runs on startup if a new snapshot is due and checks every 15 minutes. Each successful run streams a custom-format `pg_dump` through AES-256-GCM, uses a fresh nonce, then atomically renames the sealed file. It retains the newest seven successful snapshots. Sessions, IDE grants, login flows and throttle counters are excluded. The health check fails if no snapshot is newer than 26 hours. The dedicated database role can read all data in this private cluster. Keep other applications on separate clusters.
+
+Check status and export a copy to a private, ignored folder. Run the final command only during an authorized restore drill on a trusted machine. It creates an unencrypted dump and refuses to overwrite a file.
+
+```powershell
+docker compose ps backups
+docker compose logs --tail 10 backups
+New-Item -ItemType Directory -Force .state/snapshots
+docker compose cp backups:/backups/. .state/snapshots/
+$copy = Get-ChildItem .state/snapshots/*.dfb | Sort-Object Name | Select-Object -Last 1
+node scripts/backup.mjs open $copy.FullName .state/verified.dump
+```
+
+Retain an independent off-machine copy of the sealed data, registry and keys. Keep `BACKUP_KEY` separate from the exported snapshot. Database snapshots alone cannot reconstruct the registry, recover a lost vault key or undo a data migration. A local volume shares the host failure domain and the reset command removes it. For a recovery drill provision fresh PostgreSQL 17 with the same service roles, restore into an empty database using `pg_restore --no-owner --exit-on-error --dbname <isolated_database> .state/verified.dump`, verify the counts and image signatures, then dispose of plaintext securely. Never direct a drill at the serving database.
+
+
 The local drill encrypts the database dump in a temporary directory and verifies its authentication tag before pg_restore. It checks all baseline release IDs, pulls retained signed images from the original local registry and compares restored routes to public health. It reports any legitimate state changes after the snapshot separately. The key exists only in process memory. The drill deliberately discards its encrypted file and test database.
 
 A hosted design needs separate disposable execution hosts, private TLS between services, private ECR, encrypted S3 backups and a KMS policy. Preserve the signing public keys and sealed secret-key versions separately. Enable continuous PostgreSQL WAL archiving and test a point-in-time restore into an isolated network. While writes are paused, verify restored outbox, active IDs and registry digests. Reconcile candidate and served health before enabling routing. Measure missed transactions and elapsed time. Targets are a five-minute RPO and a one-hour RTO. The local drill cannot establish those targets.
