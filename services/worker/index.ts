@@ -1,3 +1,4 @@
+import { stage } from '../../lib/telemetry.ts'
 import { Worker } from 'bullmq'
 import { randomUUID } from 'node:crypto'
 import { spawn } from 'node:child_process'
@@ -59,6 +60,8 @@ const worker = new Worker(
       return row
     })
     if (!r) return
+    const end = stage('worker.build', r.trace, id, r.parent_span)
+    let success = false
     const abort = new AbortController()
     const guarded = " WHERE id=$1 AND token=$2 AND status='building' AND lease>clock_timestamp()"
     const beat = setInterval(async () => {
