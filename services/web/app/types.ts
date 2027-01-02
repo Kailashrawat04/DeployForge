@@ -48,7 +48,14 @@ export type History = {
   rows: Release[]
   usage: { seconds: number; bytes: number; success: number; total: number }
 }
-export type Audit = { at: string; actor: string; action: string; target: string; trace: string }
+export type Audit = {
+  seq: string
+  at: string
+  actor: string
+  action: string
+  target: string
+  trace: string
+}
 export const short = (v: string) => v?.slice(0, 7)
 export const when = (v: string) =>
   v
