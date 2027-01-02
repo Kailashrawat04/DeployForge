@@ -46,15 +46,9 @@ export function service(name, opts = {}) {
   }
   if (name === 'api') env.AUTH_MODE = 'fixture'
   for (const key of extra[name] ?? []) if (settings[key]) env[key] = settings[key]
-  const next = [
-    'node_modules/next/dist/bin/next',
-    existsSync('services/web/.next/BUILD_ID') ? 'start' : 'dev',
-    'services/web',
-    '-H',
-    '127.0.0.1',
-    '-p',
-    '3000',
-  ]
+  const next = existsSync('services/web/.next/BUILD_ID')
+    ? ['services/web/server.mjs']
+    : ['node_modules/next/dist/bin/next', 'dev', 'services/web', '-H', '127.0.0.1', '-p', '3000']
   const caddy = name === 'caddy'
   const args = caddy
     ? ['run', '--config', 'infra/Caddyfile']
