@@ -4,7 +4,7 @@ set -eu
 for bin in node redis-server initdb pg_ctl createdb pg_restore pg_dump caddy docker-registry; do
   command -v "$bin" >/dev/null || { echo "Missing $bin"; exit 1; }
 done
-for port in 5432 6379 5000 3000 8080 8181 4100 4101 8182 9090; do
+for port in 5432 6379 5000 3000 8080 8181 4100 4101 4102 4103 9108 9109 8182 9090; do
   if (: >/dev/tcp/127.0.0.1/"$port") 2>/dev/null; then echo "Port $port in use"; exit 1; fi
 done
 node scripts/setup.mjs
