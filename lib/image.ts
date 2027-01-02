@@ -14,8 +14,6 @@ async function request(url: string, method = 'GET', body?: Buffer, type = 'appli
     redirect: 'error',
     signal: AbortSignal.timeout(4500),
   })
-  if (!res.ok) throw Error('Registry returned HTTP ' + res.status)
-  return res
 }
 async function readVerified(url: string, expected: string) {
   const res = await request(url)
