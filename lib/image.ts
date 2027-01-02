@@ -1,3 +1,5 @@
+import { Circuit } from './breaker.ts'
+const registry = new Circuit()
 import { sign, verify, createPrivateKey, createPublicKey } from 'node:crypto'
 import tar from 'tar-stream'
 import { required } from './common.ts'
@@ -7,12 +9,16 @@ const digest = (x: Buffer) => 'sha256:' + hash(x)
 const descriptor = (mediaType: string, x: Buffer) => ({ mediaType, digest: digest(x), size: x.length })
 const base = (project: string) => (process.env.REGISTRY ?? 'http://127.0.0.1:5000') + '/v2/forge/' + project
 async function request(url: string, method = 'GET', body?: Buffer, type = 'application/octet-stream') {
-  const res = await fetch(url, {
-    method,
-    body: body && new Uint8Array(body),
-    headers: { 'Content-Type': type, Accept: media },
-    redirect: 'error',
-    signal: AbortSignal.timeout(4500),
+  return registry.run(async () => {
+    const res = await fetch(url, {
+      method,
+      body: body && new Uint8Array(body),
+      headers: { 'Content-Type': type, Accept: media },
+      redirect: 'error',
+      signal: AbortSignal.timeout(4500),
+    })
+    if (!res.ok) throw Error('Registry returned HTTP ' + res.status)
+    return res
   })
 }
 async function readVerified(url: string, expected: string) {
