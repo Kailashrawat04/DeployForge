@@ -36,6 +36,9 @@ try {
   created = true
   execFileSync('pg_restore', ['--no-owner', '--exit-on-error', '--dbname', target], { input: dump })
   await restored.connect()
+  for (const table of ['sessions', 'ide_tokens', 'login_flow', 'request_limits'])
+    assert.equal((await restored.query('SELECT 1 FROM ' + table + ' LIMIT 1')).rowCount, 0)
+  console.log('PASS encrypted backup, integrity rejection, no auth sessions restored')
   const ids = new Set((await restored.query('select id from releases')).rows.map((r) => r.id))
   const lost = baseline.filter((r) => !ids.has(r.id)).length
   assert.equal(lost, 0)
