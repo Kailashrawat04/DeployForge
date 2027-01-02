@@ -82,7 +82,8 @@ export async function webhook(raw: Buffer, headers: any, data: unknown, trace: s
         { env, sha },
         env + '/' + sha,
         type === 'push' ? 'push' : 'pr',
-        trace
+        trace,
+        parentSpan
       )
     }
     await c.query('INSERT INTO deliveries VALUES($1,$2,$3)', [delivery, fingerprint, job])
