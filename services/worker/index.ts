@@ -121,6 +121,7 @@ const worker = new Worker(
           await log(c, id, reason)
       })
     } finally {
+      end(!success)
       clearInterval(beat)
     }
   },
