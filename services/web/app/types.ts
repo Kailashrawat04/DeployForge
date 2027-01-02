@@ -46,6 +46,7 @@ export type Workspace = {
 }
 export type History = {
   rows: Release[]
+  next?: string | null
   usage: { seconds: number; bytes: number; success: number; total: number }
 }
 export type Audit = {
