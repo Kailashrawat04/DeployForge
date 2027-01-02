@@ -1,5 +1,5 @@
 import { generateKeyPairSync, randomBytes } from 'node:crypto'
-import { existsSync, writeFileSync } from 'node:fs'
+import { existsSync, writeFileSync, readFileSync, appendFileSync } from 'node:fs'
 if (!existsSync('.env')) {
   const keys = generateKeyPairSync('ed25519')
   const lines = [
