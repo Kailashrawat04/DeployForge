@@ -67,6 +67,12 @@ Stopping keeps the database and registry. Use the following reset **only** to re
 npm.cmd run reset -- --discard-demo
 ```
 
+### Recovery and monitoring
+
+- Under **Settings**, enable **Automatically roll back unhealthy releases** for an environment. The production owner must enable it. A verified earlier image and a compatible database are required. Keep the option off after a breaking migration.
+- The default stack creates daily encrypted PostgreSQL snapshots. Copy them off the machine and protect the key separately. See [backup and restore](docs/OPERATIONS.md#backup-and-hosted-trial).
+- Use **Deployments** to search all generations and move between pages. **Settings** also accepts an optional profile photo.
+
 ### Other profiles
 
 - For a smaller setup, use the default profile, keep monitoring off and build one service at a time with `$env:COMPOSE_PARALLEL_LIMIT="1"`. Reduce the Docker memory allocation only after checking `docker stats`.
