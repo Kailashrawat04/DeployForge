@@ -18,11 +18,13 @@ E2E=1 FULL_PROBE=1 bash tests/local-stack.sh
 
 If you have Chromium already, set CHROMIUM_PATH to the full executable path. The emitter only writes screenshots when CAPTURE points to an existing directory. Native development with `npm run dev` expects PostgreSQL, Redis and the registry running separately. Use a dedicated forge database with admin migration privileges. Set PGHOST, PGDATABASE, PGUSER and PGPASSWORD to your **local test** cluster. Redis uses REDIS_PASSWORD from the generated file. No raw PostgreSQL or Redis ports are mapped by Compose.
 
+Native development uses password mode unless explicitly set to fixture. On the local native test cluster, use `npm run password -- owner --native` after migration. This mode expects a loopback PostgreSQL server with database and administrator both named forge. The isolated shell harness deliberately selects fixture mode, which uses the same reviewed deployments. It also starts two additional password APIs for an integration check.
+
 ## Test matrix
 
 | Check | Command | Expected outcome |
 | --- | --- | --- |
-| Unit tests | npm test | Six source, scan, archive, signature, redaction and detection cases. The container suite is skipped by default. |
+| Unit tests | npm test | Eight checks cover source, scan, archive, signature, redaction, detection, password hashing and circuit recovery. The container suite is skipped by default. |
 | Containers | TESTCONTAINERS=1 npm test | Isolated PostgreSQL and Redis containers plus a native Nest API and dispatcher. Requires Docker and a free API port. |
 | Local routing | FULL_PROBE=1 npm run smoke | A healthy, B rejected with 503, C healthy, A restored in under 30 seconds. Zero samples of B. |
 | Authorization | npm run test:integration | Synthetic signed events, duplicate and key conflicts, denied writes, revoked stream, cursor resume, secret isolation and scoped IDE action. |
