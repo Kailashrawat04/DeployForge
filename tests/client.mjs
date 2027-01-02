@@ -9,7 +9,7 @@ export async function login(id = 'owner') {
     headers: { 'content-type': 'application/json', origin: base },
     body: JSON.stringify({ id }),
   })
-  assert.equal(res.status, 200, 'Start the fixture services first')
+  assert.equal(res.status, 200, 'Check the account password or start the disposable demo for test clients')
   const cookie = res.headers.get('set-cookie').split(';')[0]
   const csrf = (await res.json()).csrf
   const raw = (path, body, key = randomUUID(), extra = {}) =>
