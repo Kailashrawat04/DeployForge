@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import http from 'node:http'
 export const base = 'http://localhost:8080'
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
-export async function login(id = 'owner') {
+export async function login(id = 'owner', password) {
   const res = await fetch(base + '/api/login', {
     method: 'POST',
     headers: { 'content-type': 'application/json', origin: base },
