@@ -73,7 +73,6 @@ try {
     })
   )
 } finally {
-  key.fill(0)
   await restored.end().catch(() => {})
   await original.end()
   if (created) execFileSync('dropdb', [target])
