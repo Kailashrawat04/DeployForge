@@ -234,7 +234,10 @@ paths:
   /audit:
     get:
       operationId: audit
-      responses: {'200': {description: Latest 100 events for the owner's organization}}
+      parameters:
+        - {in: query, name: limit, schema: {type: integer, minimum: 1, maximum: 50, default: 20}}
+        - {in: query, name: before, schema: {type: string, pattern: '^[1-9][0-9]{0,17}$'}}
+      responses: {'200': {description: Owner audit rows with next sequence cursor or null}}
   /live:
     get:
       security: []
