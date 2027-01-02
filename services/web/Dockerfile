@@ -23,4 +23,4 @@ WORKDIR /opt/forge
 ENV NODE_ENV=production BIND=0.0.0.0 NEXT_TELEMETRY_DISABLED=1
 COPY --from=build --chown=node:node /opt/forge /opt/forge
 USER node
-CMD ["node","node_modules/next/dist/bin/next","start","services/web","-H","0.0.0.0","-p","3000"]
+CMD ["node","services/web/server.mjs"]
