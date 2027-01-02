@@ -106,7 +106,7 @@ try {
     await ready(9104)
     const halted = once(controller, 'exit')
     const job = await deploy(env, point === 'TEST_HALT_ROUTE' ? 'A' : 'C')
-    const [exit] = await Promise.race([halted, sleep(60000, [-1], { ref: false })])
+    const [exit] = await Promise.race([halted, delay(60000, [-1], { ref: false })])
     assert.equal(exit, point === 'TEST_HALT_INTENT' ? 52 : 53)
     const during = await probe(env)
     const state = (
