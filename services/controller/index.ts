@@ -146,14 +146,6 @@ async function reconcile(env: string) {
       await log(c, r.id, 'Verified public revision ' + r.revision + ' · 100% of traffic switched')
       if (e.active && e.active !== r.id) await command(e.host, 'discard', { id: e.active })
     }
-    await audit(
-      c,
-      { id: 'controller', org: e.org },
-      error ? 'promotion rejected' : 'promoted',
-      r.trace,
-      r.id
-    )
-    console.info(JSON.stringify({ trace: r.trace, job: r.id, env, generation: r.generation, error }))
   })
 }
 let ready = false,
