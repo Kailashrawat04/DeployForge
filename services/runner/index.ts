@@ -131,6 +131,13 @@ const admin = http
         return res.end(
           JSON.stringify({
             runtime: await runtime(current),
+            healthy:
+              i.monitor && current
+                ? await probe(current).then(
+                    (r) => !!r.ok,
+                    () => false
+                  )
+                : undefined,
             id: current?.id ?? null,
             generation: fence.get(i.host) ?? 0,
             slots: slots.size,
