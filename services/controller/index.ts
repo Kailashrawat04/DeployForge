@@ -172,7 +172,14 @@ for (;;) {
       try {
         await reconcile(id)
       } catch (err) {
-        console.error('Reconciliation deferred', id, (err as Error).message)
+        console.error(
+          JSON.stringify({
+            service: 'controller',
+            env: id,
+            event: 'reconciliation deferred',
+            reason: (err as Error).message,
+          })
+        )
         await db.query("UPDATE environments SET health='degraded' WHERE id=$1", [id])
       }
     }
