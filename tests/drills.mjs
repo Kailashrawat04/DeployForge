@@ -11,6 +11,7 @@ assert.equal(
   'Requires disposable forge_drill database and separate local Redis and registry'
 )
 process.env.LOAD_FIXTURES = '1'
+process.env.AUTH_MODE = 'fixture'
 migrate()
 const db = new pg.Client({ password: process.env.PGPASSWORD ?? process.env.POSTGRES_PASSWORD })
 await db.connect()
