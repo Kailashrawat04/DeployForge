@@ -120,6 +120,7 @@ export async function submit(
       kind === 'rollback' ? 'checking' : 'queued',
       body.digest,
       trace,
+      parentSpan,
     ]
   )
   if (kind !== 'rollback') await c.query('INSERT INTO outbox(job) VALUES($1)', [id])
