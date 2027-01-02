@@ -14,7 +14,7 @@ chmod 700 "$work"
 while IFS='=' read -r k v; do
  case "$k" in REDIS_PASSWORD|POSTGRES_PASSWORD) export "$k=$v";; esac
 done < .env
-export PGHOST=127.0.0.1 PGPORT=5432 PGUSER=forge PGPASSWORD="$POSTGRES_PASSWORD"
+export AUTH_MODE=fixture PGHOST=127.0.0.1 PGPORT=5432 PGUSER=forge PGPASSWORD="$POSTGRES_PASSWORD"
 export REDISCLI_AUTH="$REDIS_PASSWORD" LOAD_FIXTURES=1 NEXT_TELEMETRY_DISABLED=1 NO_PROXY=127.0.0.1,localhost,.localhost
 finish(){
   if [[ -n "${demo_pid:-}" ]]; then
