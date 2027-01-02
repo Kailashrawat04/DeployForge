@@ -38,6 +38,7 @@ import {
   UserRound,
   X,
 } from 'lucide-react'
+import { Pager, Skeleton, Empty, useDebounced, preparePhoto } from './Controls'
 import Terrain from './Terrain'
 import {
   type Release,
@@ -140,7 +141,13 @@ export default function Home() {
   const [loading, load] = useState(true),
     [filter, search] = useState(''),
     [token, showToken] = useState(''),
-    [managed, oidc] = useState(false)
+    [authMode, setMode] = useState(''),
+    [stack, setStack] = useState<string[]>([]),
+    [auditNext, setAuditNext] = useState<string | null>(null),
+    [saving, optimistic] = useState<{ env: string; compatible: boolean; autoRollback: boolean }>(),
+    [fetching, fetchingPage] = useState(false)
+  const query = useDebounced(filter.trim())
+  const before = stack.at(-1) ?? ''
   const ref = useRef(false),
     epoch = useRef(0)
   const p = ws?.projects.find((v) => v.id === project) ?? ws?.projects[0]
@@ -159,25 +166,53 @@ export default function Home() {
       const proj = w.projects.find((v) => v.id === project) ?? w.projects[0]
       const list = w.environments.filter((s) => s.project === proj.id)
       const target = list.find((s) => s.stage === stage) ?? list[0]
-      const h = await request('/deployments?env=' + target.id)
+      if (!target) throw Error('This account has no active environments.')
+      const params = new URLSearchParams({ env: target.id, limit: page === 'Deployments' ? '10' : '20' })
+      if (page === 'Deployments') {
+        if (before) params.set('before', before)
+        if (query) params.set('q', query)
+      }
+      const [h, events]: [History, { rows: Audit[]; next: string | null } | null] = await Promise.all([
+        request('/deployments?' + params),
+        page === 'Audit log' ? request('/audit?limit=12' + (before ? '&before=' + before : '')) : null,
+      ])
+      if (page === 'Logs' && job && !h.rows.some((r) => r.id === job)) {
+        const r = await request('/deployments/' + job)
+        if (r.env === target.id) h.rows.unshift(r)
+      }
       if (id === epoch.current) {
         setWs(w)
         setHistory(h)
-        if (page === 'Audit log') entries(await request('/audit'))
+        if (events) {
+          entries(events.rows)
+          setAuditNext(events.next)
+        }
       }
     } catch (err) {
+      if (id !== epoch.current) return
       const msg = (err as Error).message
-      if (msg === 'Sign in required') setWs(undefined)
-      else warn(msg)
+      if (msg === 'Sign in required') {
+        setWs(undefined)
+        setHistory(undefined)
+        entries([])
+        select('')
+        showToken('')
+        navigate('Overview')
+        setStack([])
+        search('')
+      } else warn(msg)
     } finally {
-      load(false)
+      if (id === epoch.current) {
+        load(false)
+        fetchingPage(false)
+      }
     }
-  }, [project, stage, page])
-  async function sign(id: string) {
+  }, [project, stage, page, query, before, job])
+  async function sign(id: string, password?: string) {
     warn('')
     lock(true)
     try {
-      await request('/login', { id })
+      await request('/login', { id, password })
       await refresh()
     } catch (err) {
       warn((err as Error).message)
@@ -191,7 +226,7 @@ export default function Home() {
     async function init() {
       try {
         const mode = await request('/mode')
-        oidc(!mode.fixture)
+        setMode(mode.authMode)
         if (mode.fixture && !sessionStorage.getItem('visited')) {
           sessionStorage.setItem('visited', '1')
           try {
@@ -237,7 +272,15 @@ export default function Home() {
     const id = setTimeout(() => notify(''), 4000)
     return () => clearTimeout(id)
   }, [notice])
+  const move = (dest: string[]) => {
+    epoch.current++
+    fetchingPage(true)
+    setStack(dest)
+    window.scrollTo(0, 0)
+  }
   const go = (name: string) => {
+    if (page !== name) fetchingPage(['Deployments', 'Audit log'].includes(name))
+    setStack([])
     navigate(name)
     search('')
     toggle(false)
@@ -245,16 +288,13 @@ export default function Home() {
     warn('')
     showToken('')
     window.scrollTo(0, 0)
-    if (name === 'Audit log')
-      request('/audit')
-        .then(entries)
-        .catch((err) => warn(err.message))
   }
   async function change(path: string, data: object) {
     if (busy) return
     lock(true)
     warn('')
     try {
+      if (path === '/settings') optimistic(data as typeof saving)
       const result = await request(path, data, ws?.csrf)
       if (path === '/logout') {
         epoch.current++
@@ -292,42 +332,108 @@ export default function Home() {
               ? 'Cancellation recorded'
               : 'Saved'
       )
-      await refresh()
+      if (!['/deployments', '/rollbacks', '/cancellations'].includes(path) || page === 'Logs')
+        await refresh()
     } catch (err) {
       warn((err as Error).message)
     } finally {
+      optimistic(undefined)
       lock(false)
     }
   }
+  if (loading)
+    return (
+      <div className="shell" aria-busy="true">
+        <aside>
+          <Brand />
+          <Skeleton />
+        </aside>
+        <main className="workspace">
+          <header />
+          <div className="content">
+            <div className="heading">
+              <i className="ghost-title" />
+            </div>
+            <div className="hero ghost-hero" />
+            <div className="columns">
+              <section className="panel">
+                <Skeleton rows={5} />
+              </section>
+              <section className="panel">
+                <Skeleton rows={3} />
+              </section>
+            </div>
+          </div>
+        </main>
+      </div>
+    )
   if (!ws || !actor || !p || !e)
     return (
       <main className="signin">
         <section className="panel pad">
           <Brand />
-          {loading ? (
-            <p>Connecting to workspace…</p>
-          ) : (
-            <>
-              <h2>Sign in</h2>
-              {managed ? (
-                <a className="primary btn" href="/api/oidc">
-                  Continue with SSO
-                </a>
-              ) : (
-                <>
-                  <p className="muted">Choose a local test identity</p>
-                  {profiles.map(([id, name, org]) => (
-                    <button className="profile" key={id} disabled={busy} onClick={() => sign(id)}>
-                      <UserRound />
-                      {name}
-                      <small>{org}</small>
-                    </button>
-                  ))}
-                </>
-              )}
-              {error && <div className="alert">{error}</div>}
-            </>
-          )}
+          <>
+            <h2>Sign in</h2>
+            {authMode === 'password' ? (
+              <form
+                className="form"
+                onSubmit={(event) => {
+                  event.preventDefault()
+                  const values = new FormData(event.currentTarget)
+                  void sign(String(values.get('id')), String(values.get('password')))
+                }}
+              >
+                <label>
+                  Account
+                  <select name="id" className="profile" autoComplete="username">
+                    {profiles.map(([id, name, org]) => (
+                      <option value={id} key={id}>
+                        {name} · {org}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label>
+                  Password
+                  <input
+                    name="password"
+                    className="profile"
+                    required
+                    type="password"
+                    maxLength={256}
+                    autoComplete="current-password"
+                  />
+                </label>
+                <button disabled={busy} className="btn primary">
+                  {busy ? 'Signing in…' : 'Sign in'}
+                </button>
+                <p className="hint">
+                  First sign-in? Run <code>npm run password -- owner</code> in the project folder for Kai
+                  Reed.
+                </p>
+              </form>
+            ) : authMode === 'oidc' ? (
+              <a className="primary btn" href="/api/oidc">
+                Continue with SSO
+              </a>
+            ) : authMode === 'fixture' ? (
+              <>
+                <p className="muted">Choose a local test identity</p>
+                {profiles.map(([id, name, org]) => (
+                  <button className="profile" key={id} disabled={busy} onClick={() => sign(id)}>
+                    <UserRound />
+                    {name}
+                    <small>{org}</small>
+                  </button>
+                ))}
+              </>
+            ) : (
+              <button className="btn" onClick={() => window.location.reload()}>
+                Reconnect
+              </button>
+            )}
+            {error && <div className="alert">{error}</div>}
+          </>
         </section>
       </main>
     )
@@ -340,11 +446,18 @@ export default function Home() {
     revision(e.revision === 'C' ? 'A' : 'C')
     open('New deployment')
   }
-  const visible = rows.filter((r) =>
-    (title(r) + ' ' + r.status + ' ' + r.sha + ' ' + r.revision)
-      .toLowerCase()
-      .includes(filter.toLowerCase())
-  )
+  const visible = rows
+  const prefs = saving?.env === e.id ? saving : { compatible: e.compatible, autoRollback: e.auto_rollback }
+  const saveSetting = (patch: Partial<typeof prefs>) =>
+    change('/settings', {
+      env: e.id,
+      path: '/health',
+      port: 3000,
+      compatible: prefs.compatible,
+      autoRollback: prefs.autoRollback,
+      ...patch,
+    })
+  const searching = fetching || (page === 'Deployments' && query !== filter.trim())
   const review = modal === 'Roll back' || modal === 'Retry deployment'
   const selected = modal === 'Roll back' || modal === 'Retry deployment' ? current : undefined
   const banner = (
@@ -369,43 +482,63 @@ export default function Home() {
             <input
               aria-label="Filter deployments"
               value={filter}
-              onChange={(ev) => search(ev.target.value)}
+              maxLength={100}
+              onChange={(ev) => {
+                search(ev.target.value)
+                setStack([])
+              }}
               placeholder="Filter releases"
             />
           </div>
         )}
       </div>
-      {!visible.length && (
-        <p className="empty">
-          {filter ? 'No matching releases.' : 'No deployments yet. Pick an approved commit to get started.'}
-        </p>
+      {searching || !history ? (
+        <Skeleton rows={page === 'Overview' ? 5 : 10} />
+      ) : !visible.length ? (
+        filter ? (
+          <Empty
+            title="No matching releases"
+            detail="Try a commit, status or revision."
+            label="Clear filter"
+            action={() => search('')}
+          />
+        ) : (
+          <Empty
+            title="No deployments yet"
+            detail="Pick an approved commit to activate this environment."
+            action={can ? deploy : undefined}
+            label="New deployment"
+          />
+        )
+      ) : (
+        visible.slice(0, page === 'Overview' ? 5 : 10).map((r) => (
+          <button
+            className="row"
+            key={r.id}
+            onClick={() => {
+              select(r.id)
+              go('Logs')
+            }}
+          >
+            <span className={'jobico ' + r.status}>{r.kind === 'rollback' ? <RotateCcw /> : <Box />}</span>
+            <span className="rowtitle">
+              <strong>{title(r)}</strong>
+              <small>
+                <GitCommitHorizontal size={14} />
+                <code>{short(r.sha)}</code> <i /> {r.kind === 'rollback' ? 'Rollback' : 'main'}{' '}
+                {e.active === r.id && <em>Live</em>}
+              </small>
+            </span>
+            <Status r={r} />
+            <span className="timing" title={when(r.created)}>
+              {ago(r.created)}
+              <small>{duration(r)}</small>
+            </span>
+            <ChevronRight size={16} />
+          </button>
+        ))
       )}
-      {visible.slice(0, page === 'Overview' ? 5 : 50).map((r) => (
-        <button
-          className="row"
-          key={r.id}
-          onClick={() => {
-            select(r.id)
-            go('Logs')
-          }}
-        >
-          <span className={'jobico ' + r.status}>{r.kind === 'rollback' ? <RotateCcw /> : <Box />}</span>
-          <span className="rowtitle">
-            <strong>{title(r)}</strong>
-            <small>
-              <GitCommitHorizontal size={14} />
-              <code>{short(r.sha)}</code> <i /> {r.kind === 'rollback' ? 'Rollback' : 'main'}{' '}
-              {e.active === r.id && <em>Live</em>}
-            </small>
-          </span>
-          <Status r={r} />
-          <span className="timing" title={when(r.created)}>
-            {ago(r.created)}
-            <small>{duration(r)}</small>
-          </span>
-          <ChevronRight size={16} />
-        </button>
-      ))}
+      {page === 'Deployments' && !searching && <Pager stack={stack} next={history?.next} move={move} />}
     </section>
   )
   const u = history?.usage
@@ -481,10 +614,21 @@ export default function Home() {
         <div className="grow" />
         <div className="identity">
           <span className="avatar">
-            {actor.name
-              .split(' ')
-              .map((x) => x[0])
-              .join('')}
+            {actor.avatar ? (
+              <img
+                width="35"
+                height="35"
+                loading="lazy"
+                decoding="async"
+                alt=""
+                src={'/api/avatar?v=' + actor.avatar}
+              />
+            ) : (
+              actor.name
+                .split(' ')
+                .map((x) => x[0])
+                .join('')
+            )}
           </span>
           <div>
             <b>{actor.name}</b>
@@ -526,7 +670,7 @@ export default function Home() {
             <RefreshCw size={16} />
           </button>
         </header>
-        <div className="content">
+        <div className="content enter" key={page + e.id}>
           <div className="heading">
             <h1>{page}</h1>
             <label className="select">
@@ -745,16 +889,9 @@ export default function Home() {
                   <label className="flexline">
                     <input
                       type="checkbox"
-                      disabled={!can}
-                      checked={e.compatible}
-                      onChange={(ev) =>
-                        change('/settings', {
-                          env: e.id,
-                          path: '/health',
-                          port: 3000,
-                          compatible: ev.target.checked,
-                        })
-                      }
+                      disabled={!can || busy}
+                      checked={prefs.compatible}
+                      onChange={(event) => saveSetting({ compatible: event.target.checked })}
                     />{' '}
                     Database is compatible with retained images
                   </label>
@@ -762,6 +899,49 @@ export default function Home() {
                     Clear this after an incompatible migration to block rollback. Images cannot restore
                     data.
                   </p>
+                  <label className="flexline">
+                    <input
+                      type="checkbox"
+                      disabled={!can || busy}
+                      checked={prefs.autoRollback}
+                      onChange={(event) => saveSetting({ autoRollback: event.target.checked })}
+                    />
+                    Automatically roll back unhealthy releases
+                  </label>
+                  <p className="hint">
+                    After three failed app checks, restore a previous verified image. Recovery pauses during
+                    deployments and incompatible migrations.
+                  </p>
+                  <div className="photo">
+                    <h3>Profile photo</h3>
+                    <p className="hint">JPEG, PNG or WebP up to 5 MB. Saved as a square WebP.</p>
+                    <input
+                      type="file"
+                      aria-label="Profile photo"
+                      disabled={busy}
+                      accept="image/jpeg,image/webp,image/png"
+                      onChange={async (event) => {
+                        const file = event.target.files?.[0]
+                        event.target.value = ''
+                        if (!file) return
+                        try {
+                          const data = await preparePhoto(file)
+                          await change('/avatar', { data })
+                        } catch {
+                          warn('Choose a valid JPEG, PNG or WebP file up to 5 MB.')
+                        }
+                      }}
+                    />
+                    {actor.avatar && (
+                      <button
+                        className="link"
+                        disabled={busy}
+                        onClick={() => change('/avatar', { data: null })}
+                      >
+                        Remove photo
+                      </button>
+                    )}
+                  </div>
                   {can && e.stage === 'preview' && (
                     <>
                       <button className="btn" onClick={() => change('/ide', { env: e.id })}>
