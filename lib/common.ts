@@ -74,8 +74,12 @@ export async function session(cookie: string | undefined) {
   const { createHash } = await import('node:crypto')
   return one(
     db,
-    'SELECT m.*,s.hash,s.csrf,o.name organization FROM sessions s JOIN members m ON m.id=s.member JOIN organizations o ON o.id=m.org WHERE s.hash=$1 AND s.expires>now() AND m.enabled',
-    [createHash('sha256').update(sid).digest('hex')]
+    'SELECT m.*,s.hash,s.csrf,o.name organization,a.version avatar FROM sessions s LEFT JOIN avatars a ON a.member=s.member JOIN members m ON m.id=s.member JOIN organizations o ON o.id=m.org WHERE s.hash=$1 AND s.expires>now() AND m.enabled',
+    [
+      createHash('sha256')
+        .update((config.AUTH_MODE ?? 'password') + ':' + sid)
+        .digest('hex'),
+    ]
   )
 }
 export function health(
