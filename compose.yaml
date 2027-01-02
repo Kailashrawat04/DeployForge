@@ -227,6 +227,7 @@ services:
       <<: *health
       test: ["CMD","wget","-q","-O","/dev/null","--header=Host: localhost","http://127.0.0.1:8080/api/ready"]
 volumes:
+  snapshots:
   database:
   images:
 networks:
