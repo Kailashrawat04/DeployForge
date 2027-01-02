@@ -7,7 +7,7 @@ export async function login(id = 'owner') {
   const res = await fetch(base + '/api/login', {
     method: 'POST',
     headers: { 'content-type': 'application/json', origin: base },
-    body: JSON.stringify({ id }),
+    body: JSON.stringify({ id, password }),
   })
   assert.equal(res.status, 200, 'Check the account password or start the disposable demo for test clients')
   const cookie = res.headers.get('set-cookie').split(';')[0]
