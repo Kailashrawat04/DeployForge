@@ -2,7 +2,23 @@
 
 The reproducible release uses the local test profile. Test evidence is stored under [evidence](evidence). The measured results cover the reviewed fixture only. A task recorded as blocked, partial or designed has no passing proof.
 
-## Checks from a fresh ZIP extraction
+## Current build · 28 December 2026
+
+The code and deployment configurations at bd5687c were installed from a clean source archive. Only documentation, contract descriptions and test evidence changed afterward. The [32 control checklist](UPGRADE.md) explains which items were implemented, retained or limited to configuration. See the [test extracts](evidence/upgrade-tests.txt), [k6 summary](evidence/upgrade-k6.json) and [npm audit](evidence/upgrade-npm-audit.json).
+
+| Check | Observed result |
+| --- | --- |
+| Install and build | 621 installed packages. ESLint, TypeScript, Next production build and eight unit tests passed. One Docker-dependent test skipped. npm audit reported zero advisories at the time of the run. npm also reported deprecations for ESLint 9, prom-client and node-abort-controller. |
+| Native stack | PostgreSQL, Redis, local OCI registry, Caddy, Node services and Chromium ran as Linux processes. All 19 API, fault, backup and upgrade assertions reported PASS. All three Playwright scenarios passed. A separate browser check confirmed owner sign-in and revocation on password rotation. |
+| Release controls | B returned 503 and A stayed active. C went live. Manual rollback to A reused its digest in 543 ms. In the preview drill, injected bad observations triggered one automatic rollback. The controller completed a real switch to A without a build. The drill exercised the threshold and switch using synthetic observations, without a prolonged physical outage. |
+| Capacity | The queue admitted 100 of 100 jobs across ten projects. The newest ten became ready. Ninety earlier requests were superseded. None were dropped. Admission p95 was 81 ms. |
+| Short viewer trial | k6 ran 100 virtual users for 35 seconds. Of 2,916 HTTP requests, zero failed. Deployment status reads measured 17.96 ms p95 and 60.11 ms p99. This short check does not establish sustained capacity or the p95 of every API endpoint. |
+| Recovery | The backup service code sealed a PostgreSQL dump using the backup role, refused altered data and restored 111 of 111 release records in a drill lasting 1,936 ms. Thirteen images were verified against the existing registry and twelve active route IDs matched. The drill did not wait a day for the timer. |
+| Infrastructure | Four Compose configurations and Caddy syntax validated. Two native APIs shared a session and rate limits, including with a cache outage. A local OTLP receiver got API spans. A Docker engine, Windows, collector UI, Docker DNS balancing, live dashboards and alert delivery were not exercised. |
+
+The measurements below are historical, including a failed latency trial. They describe earlier builds and are retained for comparison.
+
+## Earlier release checks from a fresh ZIP extraction
 
 The application snapshot at commit 84aa2c2 passed the clean npm install, lint, TypeScript check, Next.js build, six Jest tests and the native PostgreSQL, Redis, registry and Caddy test sequence. The two browser tests ran with Playwright and Chromium 158. The Testcontainers case requires a Docker engine and was skipped.
 
@@ -53,7 +69,7 @@ Trials 2 and 4 and the additional viewer run from the extracted archive were int
 | Area | Status | Boundary |
 | --- | --- | --- |
 | Git history, compiler, registry, Ed25519, health gating, edge and rollback | Implemented locally | OCI application layers are executed by the bundled Node host. There is no general-purpose container runtime. |
-| Next.js dashboard, NestJS, PostgreSQL, BullMQ and Redis, logs | Implemented locally | The API lists 50 recent attempts. Session auth, event streaming and app routes run on loopback. |
+| Next.js dashboard, NestJS, PostgreSQL, BullMQ and Redis, logs | Implemented locally | The API pages release history in batches of 1–50. Session auth, event streaming and app routes run on loopback. |
 | Fixture identity, GitHub App repository discovery, DNS and certificates | Simulated | Synthetic identities, main-only approved Node fixture, .test TXT round trip and certificate label. No external installation, binding, publishing or ACME. |
 | Framework detection | Implemented and limited | Node, static React, Next.js and Python are detected. Only the exact reviewed Node fixture executes. |
 | PR routes and signed automation | Implemented against signed fixture events | PRs are isolated by hostname and stage. Forks are denied. Same environment and commit webhook submissions deduplicate across deliveries. |
