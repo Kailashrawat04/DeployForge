@@ -10,6 +10,8 @@ flowchart TD
   Edge --> Logs[Event stream]
   Git[Signed delivery] --> API
   API --> PG[(PostgreSQL)]
+  API --> Cache[(Redis usage cache)]
+  PG --> Backup[Encrypted daily snapshots]
   Logs --> PG
   PG --> Outbox[Dispatcher]
   Outbox --> Queue[(Redis and BullMQ)]
