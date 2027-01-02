@@ -352,7 +352,7 @@ const metrics = http
     res.setHeader('content-type', register.contentType)
     res.end(await register.metrics())
   })
-  .listen(9101, bind)
+  .listen(Number(process.env.METRICS_PORT ?? 9101), bind)
 process.once('SIGTERM', async () => {
   metrics.close()
   disconnectCache()
