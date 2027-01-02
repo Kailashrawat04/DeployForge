@@ -50,6 +50,7 @@ node scripts/smoke.mjs
 node tests/integration.mjs
 node tests/pressure.mjs
 node tests/restore.mjs
+DF_TEST_STACK=1 node tests/platform.mjs
 if [[ "${E2E:-0}" == "1" ]]; then npm run e2e; fi
 
 if [[ "${VIEWER_TRIAL:-0}" == "1" ]]; then
