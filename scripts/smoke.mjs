@@ -1,6 +1,31 @@
 import assert from 'node:assert/strict'
-import { login, probe, sleep } from '../tests/client.mjs'
-const { api, deploy, until } = await login()
+import { login, probe, sleep, base } from '../tests/client.mjs'
+import { createInterface } from 'node:readline/promises'
+import { Writable } from 'node:stream'
+const mode = await (await fetch(base + '/api/mode', { signal: AbortSignal.timeout(5000) })).json()
+let password
+if (mode.authMode === 'password') {
+  if (!process.stdin.isTTY) throw Error('Use an interactive terminal for password sign-in')
+  const input = createInterface({
+    input: process.stdin,
+    output: new Writable({
+      write(_chunk, _enc, cb) {
+        cb()
+      },
+    }),
+    terminal: true,
+    historySize: 0,
+  })
+  try {
+    process.stdout.write('Owner password (hidden) > ')
+    password = await input.question('')
+  } finally {
+    input.close()
+    process.stdout.write('\n')
+  }
+}
+const { api, deploy, until } = await login('owner', password)
+password = undefined
 const env = 'orbit-api-production'
 const check = async (r, status, live) => {
   const p = await probe(env)
