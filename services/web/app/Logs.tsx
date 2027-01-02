@@ -52,7 +52,8 @@ export function Logs({
     })
     return () => source.close()
   }, [job.id])
-  const rows = logs.filter((x) => x.line.toLowerCase().includes(filter.toLowerCase()))
+  const query = useDebounced(filter)
+  const rows = logs.filter((x) => x.line.toLowerCase().includes(query.toLowerCase()))
   const details = rows.map((r) => r.at + ' ' + r.line).join('\n')
   return (
     <section className="panel detail">
