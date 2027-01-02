@@ -355,6 +355,7 @@ const metrics = http
   .listen(9101, bind)
 process.once('SIGTERM', async () => {
   metrics.close()
+  disconnectCache()
   await app.close()
   await db.end()
 })
