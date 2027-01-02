@@ -109,6 +109,7 @@ const command = z
     generation: z.number().int().nonnegative().optional(),
     rev: z.enum(['A', 'B', 'C']).optional(),
     image: z.any().optional(),
+    monitor: z.boolean().optional(),
     expected: z.uuid().nullable().optional(),
   })
   .strict()
